@@ -25,6 +25,31 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const startId = parseInt(db.settings.allowedIdStart || "150314", 10);
+    const endId = parseInt(db.settings.allowedIdEnd || "150349", 10);
+    const numericId = Number(studentId);
+    if (
+      !/^\d+$/.test(studentId) ||
+      Number.isNaN(numericId) ||
+      numericId < startId ||
+      numericId > endId
+    ) {
+      return NextResponse.json(
+        { error: `僅限本班學號 ${startId} ～ ${endId} 登記借球！` },
+        { status: 400 }
+      );
+    }
+
+    const banned = (db.settings.bannedStudentIds || []).map((id) =>
+      id.trim().toUpperCase()
+    );
+    if (banned.includes(studentId)) {
+      return NextResponse.json(
+        { error: `學號 ${studentId} 已被康樂股長暫停借球資格，如有疑問請洽康樂股長。` },
+        { status: 403 }
+      );
+    }
+
     const ballMap = new Map(db.ballTypes.filter((b) => b.active).map((b) => [b.id, b]));
     const cleanItems: Record<string, number> = {};
     let totalCount = 0;

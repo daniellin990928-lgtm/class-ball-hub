@@ -59,6 +59,9 @@ export interface AppSettings {
   announcement: string;
   fixedItems: Record<string, number>;
   fixedNote: string;
+  allowedIdStart: string;
+  allowedIdEnd: string;
+  bannedStudentIds: string[];
 }
 
 export interface DatabaseState {

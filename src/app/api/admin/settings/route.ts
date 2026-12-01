@@ -49,6 +49,23 @@ export async function PATCH(req: NextRequest) {
           ),
         }
       : {}),
+    ...(body.allowedIdStart !== undefined
+      ? { allowedIdStart: String(body.allowedIdStart).trim() }
+      : {}),
+    ...(body.allowedIdEnd !== undefined
+      ? { allowedIdEnd: String(body.allowedIdEnd).trim() }
+      : {}),
+    ...(body.bannedStudentIds !== undefined && Array.isArray(body.bannedStudentIds)
+      ? {
+          bannedStudentIds: Array.from(
+            new Set(
+              (body.bannedStudentIds as string[])
+                .map((s) => String(s).trim().toUpperCase())
+                .filter(Boolean)
+            )
+          ),
+        }
+      : {}),
   };
 
   await writeDb(db);

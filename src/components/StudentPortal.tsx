@@ -32,6 +32,8 @@ interface PublicState {
     announcement: string;
     fixedItems: Record<string, number>;
     fixedNote: string;
+    allowedIdStart: string;
+    allowedIdEnd: string;
   };
 }
 
@@ -302,12 +304,15 @@ export default function StudentPortal() {
 
             <div className="field-grid">
               <div className="field">
-                <label htmlFor="studentId">學號（必填）</label>
+                <label htmlFor="studentId">
+                  學號（限定 {data.settings.allowedIdStart} ～ {data.settings.allowedIdEnd}）
+                </label>
                 <div className="input-row">
                   <input
                     id="studentId"
                     className="input"
-                    placeholder="例如：B11201023"
+                    inputMode="numeric"
+                    placeholder={`例如：${data.settings.allowedIdStart}`}
                     value={studentId}
                     onChange={(e) => setStudentId(e.target.value)}
                     required
@@ -334,6 +339,48 @@ export default function StudentPortal() {
                   onChange={(e) => setStudentName(e.target.value)}
                 />
               </div>
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <h2 className="card-title">📊 目前全班已被預約總覽</h2>
+              <span className="helper-text">
+                共 <strong>{data.totalStudents}</strong> 位同學已登記
+                {Object.values(data.settings.fixedItems || {}).some((v) => v > 0)
+                  ? "（已含每堂固定必借）"
+                  : ""}
+              </span>
+            </div>
+
+            <div className="summary-grid">
+              {data.ballTypes.map((ball) => {
+                const studentCount = data.summary[ball.id] || 0;
+                const fixedCount = data.settings.fixedItems?.[ball.id] || 0;
+                const totalCount = studentCount + fixedCount;
+                return (
+                  <div
+                    key={ball.id}
+                    className={`summary-tile ${totalCount > 0 ? "has-count" : ""}`}
+                  >
+                    <div className="summary-tile-top">
+                      <span>{ball.emoji}</span>
+                      <span>{ball.name}</span>
+                    </div>
+                    <div className="summary-tile-num">
+                      {totalCount}{" "}
+                      <span style={{ fontSize: 13, fontWeight: 500 }}>
+                        {ball.unit}
+                      </span>
+                    </div>
+                    {fixedCount > 0 && (
+                      <div className="helper-text" style={{ fontSize: 11 }}>
+                        固定 {fixedCount} ＋ 同學 {studentCount}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </section>
 
@@ -454,48 +501,6 @@ export default function StudentPortal() {
             </div>
           </section>
         </form>
-
-        <section className="card">
-          <div className="card-header">
-            <h2 className="card-title">📊 目前全班已被預約總覽</h2>
-            <span className="helper-text">
-              共 <strong>{data.totalStudents}</strong> 位同學已登記
-              {Object.values(data.settings.fixedItems || {}).some((v) => v > 0)
-                ? "（已含每堂固定必借）"
-                : ""}
-            </span>
-          </div>
-
-          <div className="summary-grid">
-            {data.ballTypes.map((ball) => {
-              const studentCount = data.summary[ball.id] || 0;
-              const fixedCount = data.settings.fixedItems?.[ball.id] || 0;
-              const totalCount = studentCount + fixedCount;
-              return (
-                <div
-                  key={ball.id}
-                  className={`summary-tile ${totalCount > 0 ? "has-count" : ""}`}
-                >
-                  <div className="summary-tile-top">
-                    <span>{ball.emoji}</span>
-                    <span>{ball.name}</span>
-                  </div>
-                  <div className="summary-tile-num">
-                    {totalCount}{" "}
-                    <span style={{ fontSize: 13, fontWeight: 500 }}>
-                      {ball.unit}
-                    </span>
-                  </div>
-                  {fixedCount > 0 && (
-                    <div className="helper-text" style={{ fontSize: 11 }}>
-                      固定 {fixedCount} ＋ 同學 {studentCount}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
       </main>
     </div>
   );

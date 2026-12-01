@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  Ban,
   Bell,
   CalendarPlus,
   Check,
@@ -118,6 +119,7 @@ export default function AdminConsole() {
 
   // Fixed per-class items draft
   const [fixedItemsDraft, setFixedItemsDraft] = useState<Record<string, number>>({});
+  const [banInput, setBanInput] = useState("");
 
   // Settings draft
   const [settingsDraft, setSettingsDraft] = useState<AppSettings | null>(null);
@@ -245,6 +247,43 @@ export default function AdminConsole() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id }),
     });
+    await loadAdminData();
+  };
+
+  const handleBanStudent = async (targetId: string, alsoDeleteRegId?: string) => {
+    const clean = targetId.trim().toUpperCase();
+    if (!clean || !data) return;
+    const nextList = Array.from(
+      new Set([...(data.settings.bannedStudentIds || []), clean])
+    );
+    await fetch("/api/admin/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bannedStudentIds: nextList }),
+    });
+    if (alsoDeleteRegId) {
+      await fetch("/api/admin/registrations", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: alsoDeleteRegId }),
+      });
+    }
+    setBanInput("");
+    notify("info", `🚫 已將學號 ${clean} 加入黑名單（禁止借球）`);
+    await loadAdminData();
+  };
+
+  const handleUnbanStudent = async (targetId: string) => {
+    if (!data) return;
+    const nextList = (data.settings.bannedStudentIds || []).filter(
+      (id) => id !== targetId
+    );
+    await fetch("/api/admin/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bannedStudentIds: nextList }),
+    });
+    notify("success", `✅ 已解除學號 ${targetId} 的封鎖`);
     await loadAdminData();
   };
 
@@ -847,6 +886,15 @@ export default function AdminConsole() {
                           </select>
                           <button
                             type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ color: "var(--danger)", borderColor: "var(--danger-border)" }}
+                            onClick={() => handleBanStudent(reg.studentId, reg.id)}
+                            title="封鎖此學號並移除其本次登記"
+                          >
+                            <Ban size={13} /> Ban
+                          </button>
+                          <button
+                            type="button"
                             className="btn btn-ghost btn-sm"
                             onClick={() => handleDeleteReg(reg.id)}
                             title="刪除此筆"
@@ -857,6 +905,67 @@ export default function AdminConsole() {
                       </div>
                     );
                   })}
+                </div>
+              )}
+            </section>
+
+            <section className="card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <Ban size={18} color="var(--danger)" /> 黑名單管理（禁止借球學號）
+                </h2>
+                <span className="helper-text">
+                  本班允許學號：{data.settings.allowedIdStart} ～ {data.settings.allowedIdEnd}
+                </span>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleBanStudent(banInput);
+                }}
+                style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}
+              >
+                <input
+                  className="input"
+                  style={{ flex: 1, minWidth: 180 }}
+                  placeholder="輸入要封鎖的學號（例如：150320）"
+                  value={banInput}
+                  onChange={(e) => setBanInput(e.target.value)}
+                  required
+                />
+                <button type="submit" className="btn btn-danger btn-sm">
+                  <Ban size={14} /> 加入黑名單
+                </button>
+              </form>
+
+              {(data.settings.bannedStudentIds || []).length === 0 ? (
+                <p className="helper-text">目前沒有被封鎖的學號。</p>
+              ) : (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  {(data.settings.bannedStudentIds || []).map((id) => (
+                    <span
+                      key={id}
+                      className="status-badge closed"
+                      style={{ padding: "6px 10px", gap: 8 }}
+                    >
+                      <span>🚫 {id}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleUnbanStudent(id)}
+                        style={{
+                          background: "none",
+                          border: "none",
+                          color: "inherit",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          textDecoration: "underline",
+                        }}
+                      >
+                        解除
+                      </button>
+                    </span>
+                  ))}
                 </div>
               )}
             </section>

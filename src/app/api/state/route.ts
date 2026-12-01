@@ -48,6 +48,8 @@ export async function GET(req: NextRequest) {
         announcement: db.settings.announcement,
         fixedItems: db.settings.fixedItems || {},
         fixedNote: db.settings.fixedNote || "",
+        allowedIdStart: db.settings.allowedIdStart || "150314",
+        allowedIdEnd: db.settings.allowedIdEnd || "150349",
       },
     });
   } catch (err) {
