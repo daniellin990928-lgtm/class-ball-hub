@@ -30,6 +30,8 @@ interface PublicState {
     closeDay: number;
     closeTime: string;
     announcement: string;
+    fixedItems: Record<string, number>;
+    fixedNote: string;
   };
 }
 
@@ -344,7 +346,9 @@ export default function StudentPortal() {
             <div className="ball-grid">
               {data.ballTypes.map((ball) => {
                 const qty = items[ball.id] || 0;
-                const classTotal = data.summary[ball.id] || 0;
+                const studentBooked = data.summary[ball.id] || 0;
+                const fixedBooked = data.settings.fixedItems?.[ball.id] || 0;
+                const totalBooked = studentBooked + fixedBooked;
                 return (
                   <div
                     key={ball.id}
@@ -352,11 +356,22 @@ export default function StudentPortal() {
                   >
                     <div className="ball-card-top">
                       <div className="ball-emoji">{ball.emoji}</div>
-                      <div>
-                        <div className="ball-name">{ball.name}</div>
+                      <div style={{ flex: 1 }}>
+                        <div className="ball-name" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                          <span>{ball.name}</span>
+                          {totalBooked > 0 && (
+                            <span
+                              className={`status-badge ${totalBooked >= ball.totalStock ? "pending" : "borrowed"}`}
+                              style={{ fontSize: 11, padding: "2px 7px" }}
+                            >
+                              已被預約 {totalBooked} {ball.unit}
+                            </span>
+                          )}
+                        </div>
                         <div className="ball-meta">
-                          全班已登記 {classTotal} {ball.unit} · 每人上限{" "}
-                          {ball.maxPerStudent}
+                          {fixedBooked > 0
+                            ? `固定 ${fixedBooked} ＋ 同學 ${studentBooked} · 每人上限 ${ball.maxPerStudent}`
+                            : `目前已被預約 ${totalBooked} ${ball.unit} · 每人上限 ${ball.maxPerStudent}`}
                         </div>
                       </div>
                     </div>
@@ -440,27 +455,40 @@ export default function StudentPortal() {
 
         <section className="card">
           <div className="card-header">
-            <h2 className="card-title">📊 目前全班借球統計</h2>
+            <h2 className="card-title">📊 目前全班已被預約總覽</h2>
             <span className="helper-text">
               共 <strong>{data.totalStudents}</strong> 位同學已登記
+              {Object.values(data.settings.fixedItems || {}).some((v) => v > 0)
+                ? "（已含每堂固定必借）"
+                : ""}
             </span>
           </div>
 
           <div className="summary-grid">
             {data.ballTypes.map((ball) => {
-              const count = data.summary[ball.id] || 0;
+              const studentCount = data.summary[ball.id] || 0;
+              const fixedCount = data.settings.fixedItems?.[ball.id] || 0;
+              const totalCount = studentCount + fixedCount;
               return (
                 <div
                   key={ball.id}
-                  className={`summary-tile ${count > 0 ? "has-count" : ""}`}
+                  className={`summary-tile ${totalCount > 0 ? "has-count" : ""}`}
                 >
                   <div className="summary-tile-top">
                     <span>{ball.emoji}</span>
                     <span>{ball.name}</span>
                   </div>
                   <div className="summary-tile-num">
-                    {count} <span style={{ fontSize: 13, fontWeight: 500 }}>{ball.unit}</span>
+                    {totalCount}{" "}
+                    <span style={{ fontSize: 13, fontWeight: 500 }}>
+                      {ball.unit}
+                    </span>
                   </div>
+                  {fixedCount > 0 && (
+                    <div className="helper-text" style={{ fontSize: 11 }}>
+                      固定 {fixedCount} ＋ 同學 {studentCount}
+                    </div>
+                  )}
                 </div>
               );
             })}

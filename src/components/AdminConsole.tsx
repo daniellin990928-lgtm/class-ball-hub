@@ -12,6 +12,7 @@ import {
   History,
   Lock,
   LogOut,
+  Pencil,
   Plus,
   RotateCcw,
   Send,
@@ -19,6 +20,7 @@ import {
   Trash2,
   Trophy,
   Sparkles,
+  X,
 } from "lucide-react";
 import {
   AppSettings,
@@ -75,11 +77,22 @@ export default function AdminConsole() {
   const [schedAutoNotify, setSchedAutoNotify] = useState(true);
   const [schedItems, setSchedItems] = useState<Record<string, number>>({});
 
-  // New ball form
+  // New ball form & inline edit
   const [newBallName, setNewBallName] = useState("");
   const [newBallEmoji, setNewBallEmoji] = useState("🏀");
   const [newBallUnit, setNewBallUnit] = useState("顆");
   const [newBallMax, setNewBallMax] = useState(2);
+  const [editingBallId, setEditingBallId] = useState<string | null>(null);
+  const [ballDraft, setBallDraft] = useState<{
+    name: string;
+    emoji: string;
+    unit: string;
+    maxPerStudent: number;
+    totalStock: number;
+  }>({ name: "", emoji: "🏀", unit: "顆", maxPerStudent: 2, totalStock: 10 });
+
+  // Fixed per-class items draft
+  const [fixedItemsDraft, setFixedItemsDraft] = useState<Record<string, number>>({});
 
   // Settings draft
   const [settingsDraft, setSettingsDraft] = useState<AppSettings | null>(null);
@@ -100,6 +113,7 @@ export default function AdminConsole() {
     setAuthed(true);
     setData(json);
     setSettingsDraft(json.settings);
+    setFixedItemsDraft(json.settings.fixedItems || {});
     if (!schedDate) setSchedDate(json.todayDate);
     if (json.todayEvents.length > 0 && !popupDismissed) {
       setShowTodayPopup(true);
@@ -148,18 +162,28 @@ export default function AdminConsole() {
 
   const copyBorrowList = () => {
     if (!data) return;
+    const fixed = data.settings.fixedItems || {};
     const lines = data.ballTypes
-      .filter((b) => (data.summary[b.id] || 0) > 0)
-      .map((b) => `${b.emoji} ${b.name}：${data.summary[b.id]} ${b.unit}`);
+      .map((b) => {
+        const sQty = data.summary[b.id] || 0;
+        const fQty = fixed[b.id] || 0;
+        const total = sQty + fQty;
+        if (total <= 0) return null;
+        if (fQty > 0) {
+          return `${b.emoji} ${b.name}：${total} ${b.unit}（固定 ${fQty} ＋ 同學 ${sQty}）`;
+        }
+        return `${b.emoji} ${b.name}：${total} ${b.unit}`;
+      })
+      .filter(Boolean);
 
     if (lines.length === 0) {
       notify("info", "目前沒有任何借球登記。");
       return;
     }
 
-    const text = `📋 ${data.settings.className} 借球總清單（共 ${data.registrations.length} 人）\n${lines.join("\n")}`;
+    const text = `📋 ${data.settings.className} 借球總清單（${data.registrations.length} 人登記）\n${lines.join("\n")}`;
     navigator.clipboard.writeText(text);
-    notify("success", "已複製本週借球總清單！");
+    notify("success", "已複製本週借球總清單（含固定必借）！");
   };
 
   const handleBorrowAndReset = async () => {
@@ -329,6 +353,48 @@ export default function AdminConsole() {
       body: JSON.stringify({ id: ball.id, active: !ball.active }),
     });
     await loadAdminData();
+  };
+
+  const handleSaveFixedItems = async () => {
+    const res = await fetch("/api/admin/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fixedItems: fixedItemsDraft }),
+    });
+    if (res.ok) {
+      notify("success", "✅ 已更新「固定每堂課必借」數量！");
+      await loadAdminData();
+    } else {
+      notify("danger", "儲存失敗");
+    }
+  };
+
+  const startEditBall = (ball: BallType) => {
+    setEditingBallId(ball.id);
+    setBallDraft({
+      name: ball.name,
+      emoji: ball.emoji,
+      unit: ball.unit,
+      maxPerStudent: ball.maxPerStudent,
+      totalStock: ball.totalStock,
+    });
+  };
+
+  const handleSaveBallEdit = async (id: string) => {
+    if (!ballDraft.name.trim()) {
+      notify("danger", "球類名稱不可空白");
+      return;
+    }
+    const res = await fetch("/api/admin/balls", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, ...ballDraft }),
+    });
+    if (res.ok) {
+      setEditingBallId(null);
+      notify("success", "✅ 已更新球類設定！");
+      await loadAdminData();
+    }
   };
 
   const handleDeleteBall = async (id: string) => {
@@ -554,25 +620,96 @@ export default function AdminConsole() {
 
               <div className="summary-grid">
                 {data.ballTypes.map((ball) => {
-                  const count = data.summary[ball.id] || 0;
+                  const studentCount = data.summary[ball.id] || 0;
+                  const fixedCount = data.settings.fixedItems?.[ball.id] || 0;
+                  const totalCount = studentCount + fixedCount;
                   return (
                     <div
                       key={ball.id}
-                      className={`summary-tile ${count > 0 ? "has-count" : ""}`}
+                      className={`summary-tile ${totalCount > 0 ? "has-count" : ""}`}
                     >
                       <div className="summary-tile-top">
                         <span>{ball.emoji}</span>
                         <span>{ball.name}</span>
                       </div>
                       <div className="summary-tile-num">
-                        {count}{" "}
+                        {totalCount}{" "}
                         <span style={{ fontSize: 13, fontWeight: 500 }}>
                           {ball.unit}
                         </span>
                       </div>
+                      {fixedCount > 0 && (
+                        <div className="helper-text" style={{ fontSize: 11 }}>
+                          固定 {fixedCount} ＋ 同學 {studentCount}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
+              </div>
+            </section>
+
+            <section className="card">
+              <div className="card-header">
+                <h2 className="card-title">🔒 固定每堂課必借設定（常駐保留）</h2>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={handleSaveFixedItems}
+                >
+                  <Check size={15} /> 儲存固定借球
+                </button>
+              </div>
+              <p className="helper-text" style={{ marginBottom: 12 }}>
+                設定每堂課固定要借的基本球數（例如：固定每堂課 4 顆籃球）。即使按「洗掉紀錄」清空同學名單，這裡的固定數量依然會保留，同學前台也會看到已被預約的數量！
+              </p>
+              <div className="ball-grid">
+                {data.ballTypes
+                  .filter((b) => b.active)
+                  .map((ball) => {
+                    const q = fixedItemsDraft[ball.id] || 0;
+                    return (
+                      <div
+                        key={ball.id}
+                        className={`ball-card ${q > 0 ? "selected" : ""}`}
+                        style={{ padding: 10 }}
+                      >
+                        <div className="ball-card-top">
+                          <span>{ball.emoji}</span>
+                          <span style={{ fontWeight: 700, fontSize: 14 }}>
+                            {ball.name}
+                          </span>
+                        </div>
+                        <div className="stepper">
+                          <button
+                            type="button"
+                            className="stepper-btn"
+                            onClick={() =>
+                              setFixedItemsDraft((p) => ({
+                                ...p,
+                                [ball.id]: Math.max(0, (p[ball.id] || 0) - 1),
+                              }))
+                            }
+                          >
+                            −
+                          </button>
+                          <span className="stepper-val">{q}</span>
+                          <button
+                            type="button"
+                            className="stepper-btn"
+                            onClick={() =>
+                              setFixedItemsDraft((p) => ({
+                                ...p,
+                                [ball.id]: (p[ball.id] || 0) + 1,
+                              }))
+                            }
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
               </div>
             </section>
 
@@ -1247,35 +1384,138 @@ export default function AdminConsole() {
               </form>
 
               <div className="reg-list">
-                {data.ballTypes.map((b) => (
-                  <div key={b.id} className="reg-row">
-                    <div className="reg-info">
-                      <div className="reg-student">
-                        <span>{b.emoji}</span>
-                        <span>{b.name}</span>
-                        <span className="helper-text">
-                          （單位：{b.unit} · 每人上限 {b.maxPerStudent}）
-                        </span>
-                      </div>
+                {data.ballTypes.map((b) => {
+                  const isEditing = editingBallId === b.id;
+                  return (
+                    <div key={b.id} className="reg-row">
+                      {isEditing ? (
+                        <div
+                          style={{
+                            display: "flex",
+                            gap: 8,
+                            flexWrap: "wrap",
+                            width: "100%",
+                            alignItems: "center",
+                          }}
+                        >
+                          <input
+                            className="input"
+                            style={{ width: 56, textAlign: "center" }}
+                            value={ballDraft.emoji}
+                            onChange={(e) =>
+                              setBallDraft({ ...ballDraft, emoji: e.target.value })
+                            }
+                            title="圖示"
+                          />
+                          <input
+                            className="input"
+                            style={{ flex: 1, minWidth: 120 }}
+                            value={ballDraft.name}
+                            onChange={(e) =>
+                              setBallDraft({ ...ballDraft, name: e.target.value })
+                            }
+                            placeholder="球類名稱"
+                          />
+                          <input
+                            className="input"
+                            style={{ width: 64 }}
+                            value={ballDraft.unit}
+                            onChange={(e) =>
+                              setBallDraft({ ...ballDraft, unit: e.target.value })
+                            }
+                            placeholder="單位"
+                          />
+                          <label className="helper-text" style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                            上限
+                            <input
+                              type="number"
+                              min={1}
+                              max={20}
+                              className="input"
+                              style={{ width: 66 }}
+                              value={ballDraft.maxPerStudent}
+                              onChange={(e) =>
+                                setBallDraft({
+                                  ...ballDraft,
+                                  maxPerStudent: Number(e.target.value),
+                                })
+                              }
+                            />
+                          </label>
+                          <label className="helper-text" style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                            建議總量
+                            <input
+                              type="number"
+                              min={1}
+                              max={100}
+                              className="input"
+                              style={{ width: 70 }}
+                              value={ballDraft.totalStock}
+                              onChange={(e) =>
+                                setBallDraft({
+                                  ...ballDraft,
+                                  totalStock: Number(e.target.value),
+                                })
+                              }
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => handleSaveBallEdit(b.id)}
+                          >
+                            <Check size={14} /> 儲存
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => setEditingBallId(null)}
+                          >
+                            <X size={14} /> 取消
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="reg-info">
+                            <div className="reg-student">
+                              <span>{b.emoji}</span>
+                              <span>{b.name}</span>
+                              {!b.active && (
+                                <span className="status-badge closed">已停用</span>
+                              )}
+                              <span className="helper-text">
+                                （單位：{b.unit} · 每人上限 {b.maxPerStudent} · 建議總量 {b.totalStock}）
+                              </span>
+                            </div>
+                          </div>
+                          <div className="reg-actions">
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => startEditBall(b)}
+                            >
+                              <Pencil size={13} /> 編輯
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => handleToggleBall(b)}
+                            >
+                              {b.active ? "停用" : "啟用"}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => handleDeleteBall(b.id)}
+                            >
+                              <Trash2 size={15} color="var(--danger)" />
+                            </button>
+                          </div>
+                        </>
+                      )}
                     </div>
-                    <div className="reg-actions">
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => handleToggleBall(b)}
-                      >
-                        {b.active ? "停用" : "啟用"}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => handleDeleteBall(b.id)}
-                      >
-                        <Trash2 size={15} color="var(--danger)" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
 

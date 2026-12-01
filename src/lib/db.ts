@@ -31,6 +31,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "",
   lastNotifiedAt: null,
   announcement: "請同學於登記截止前填寫學號與需要的球類，重複送出可覆蓋修改。",
+  fixedItems: {},
+  fixedNote: "固定每堂課基本用球",
 };
 
 function createInitialState(): DatabaseState {

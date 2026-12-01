@@ -37,6 +37,18 @@ export async function PATCH(req: NextRequest) {
     ...(body.announcement !== undefined
       ? { announcement: String(body.announcement) }
       : {}),
+    ...(body.fixedNote !== undefined
+      ? { fixedNote: String(body.fixedNote).trim() }
+      : {}),
+    ...(body.fixedItems !== undefined
+      ? {
+          fixedItems: Object.fromEntries(
+            Object.entries(body.fixedItems as Record<string, number>)
+              .map(([k, v]) => [k, Math.max(0, Math.floor(Number(v) || 0))])
+              .filter(([, v]) => Number(v) > 0)
+          ),
+        }
+      : {}),
   };
 
   await writeDb(db);

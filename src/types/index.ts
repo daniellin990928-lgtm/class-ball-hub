@@ -57,6 +57,8 @@ export interface AppSettings {
   siteUrl: string;
   lastNotifiedAt: string | null;
   announcement: string;
+  fixedItems: Record<string, number>;
+  fixedNote: string;
 }
 
 export interface DatabaseState {

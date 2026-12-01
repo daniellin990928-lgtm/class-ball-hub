@@ -46,6 +46,8 @@ export async function GET(req: NextRequest) {
         closeDay: db.settings.closeDay,
         closeTime: db.settings.closeTime,
         announcement: db.settings.announcement,
+        fixedItems: db.settings.fixedItems || {},
+        fixedNote: db.settings.fixedNote || "",
       },
     });
   } catch (err) {
