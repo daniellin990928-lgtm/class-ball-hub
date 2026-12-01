@@ -20,6 +20,7 @@ import {
   Trash2,
   Trophy,
   Sparkles,
+  Unlock,
   X,
 } from "lucide-react";
 import {
@@ -563,6 +564,24 @@ export default function AdminConsole() {
           </div>
         )}
 
+        {!data.settings.isOpen && (
+          <div className="banner danger">
+            <Lock size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+            <div style={{ flex: 1, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span>
+                <strong>系統目前已手動鎖定：</strong>同學前台目前無法新增、修改或取消借球登記。
+              </span>
+              <button
+                type="button"
+                className="btn btn-success btn-sm"
+                onClick={handleToggleOpenNow}
+              >
+                <Unlock size={14} /> 解除鎖定（開放登記）
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="tabs">
           <button
             type="button"
@@ -601,6 +620,21 @@ export default function AdminConsole() {
               <div className="card-header">
                 <h1 className="card-title">本週需借球總數</h1>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${data.settings.isOpen ? "btn-secondary" : "btn-success"}`}
+                    onClick={handleToggleOpenNow}
+                  >
+                    {data.settings.isOpen ? (
+                      <>
+                        <Lock size={15} /> 暫停借球（鎖系統）
+                      </>
+                    ) : (
+                      <>
+                        <Unlock size={15} /> 開放借球（解鎖）
+                      </>
+                    )}
+                  </button>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"

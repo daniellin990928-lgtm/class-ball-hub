@@ -277,7 +277,9 @@ export default function StudentPortal() {
           <div className="banner danger">
             <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
             <div>
-              目前已超過本週登記時段（或康樂股長已收單準備借球），如需臨時補登記請直接私訊康樂股長。
+              {!data.settings.isOpen
+                ? "🔒 康樂股長目前已暫停借球登記（系統鎖定中），如需臨時借球請直接私訊康樂股長。"
+                : "目前已超過本週登記時段，如需臨時補登記請直接私訊康樂股長。"}
             </div>
           </div>
         )}
