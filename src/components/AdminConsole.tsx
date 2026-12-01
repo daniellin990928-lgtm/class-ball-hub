@@ -1110,7 +1110,7 @@ export default function AdminConsole() {
                 </div>
               </div>
 
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 16 }}>
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -1119,6 +1119,77 @@ export default function AdminConsole() {
                   <Copy size={16} /> 一鍵複製目前群組公告文案
                 </button>
               </div>
+
+              <div className="divider" />
+
+              <form onSubmit={handleSaveSettings}>
+                <h2 className="card-title" style={{ fontSize: 15, marginBottom: 10 }}>
+                  ✏️ 編輯 API 發布內容與連結（控制 /api/shortcut-text 輸出）
+                </h2>
+                <div className="field" style={{ marginBottom: 12 }}>
+                  <label htmlFor="shortcutTemplate">
+                    發布訊息內容（可用 <code>{"{deadline}"}</code> 自動帶入截止時間）
+                  </label>
+                  <textarea
+                    id="shortcutTemplate"
+                    className="textarea"
+                    rows={3}
+                    value={settingsDraft.lineMessageTemplate}
+                    onChange={(e) =>
+                      setSettingsDraft({
+                        ...settingsDraft,
+                        lineMessageTemplate: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+
+                <div className="field" style={{ marginBottom: 12 }}>
+                  <label htmlFor="shortcutSiteUrl">
+                    登記網站網址（會附在訊息最下方；留空則自動用目前網址）
+                  </label>
+                  <input
+                    id="shortcutSiteUrl"
+                    className="input"
+                    placeholder="例如：https://class-ball-hub.vercel.app"
+                    value={settingsDraft.siteUrl}
+                    onChange={(e) =>
+                      setSettingsDraft({
+                        ...settingsDraft,
+                        siteUrl: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+
+                <div className="field" style={{ marginBottom: 14 }}>
+                  <label>即時預覽（/api/shortcut-text 實際輸出結果）</label>
+                  <pre
+                    className="code-box"
+                    style={{
+                      whiteSpace: "pre-wrap",
+                      fontFamily: "inherit",
+                      lineHeight: 1.6,
+                    }}
+                  >
+                    {`${settingsDraft.lineMessageTemplate.replace(
+                      "{deadline}",
+                      settingsDraft.scheduleEnabled
+                        ? `${DAY_NAMES[settingsDraft.closeDay]} ${settingsDraft.closeTime}`
+                        : "登記截止"
+                    )}\n\n👉 立即登記借球：\n${
+                      settingsDraft.siteUrl ||
+                      (typeof window !== "undefined"
+                        ? window.location.origin
+                        : "")
+                    }`}
+                  </pre>
+                </div>
+
+                <button type="submit" className="btn btn-primary">
+                  <Check size={16} /> 儲存發布內容與連結
+                </button>
+              </form>
             </section>
 
             <section className="card">
