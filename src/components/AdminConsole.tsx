@@ -1,0 +1,1372 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  Bell,
+  CalendarPlus,
+  Check,
+  CheckCheck,
+  Copy,
+  History,
+  Lock,
+  LogOut,
+  Plus,
+  RotateCcw,
+  Send,
+  Settings2,
+  Trash2,
+  Trophy,
+  Sparkles,
+} from "lucide-react";
+import {
+  AppSettings,
+  BallType,
+  BorrowArchive,
+  Registration,
+  RegistrationStatus,
+  ScheduledEvent,
+} from "@/types";
+
+interface AdminData {
+  ballTypes: BallType[];
+  registrations: Registration[];
+  scheduledEvents: ScheduledEvent[];
+  archives: BorrowArchive[];
+  settings: AppSettings;
+  summary: Record<string, number>;
+  todayDate: string;
+  todayEvents: ScheduledEvent[];
+  isCurrentlyOpen: boolean;
+  lineEnvConfigured: boolean;
+}
+
+const DAY_NAMES = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"];
+
+const STATUS_LABELS: Record<RegistrationStatus, string> = {
+  pending: "待借出",
+  borrowed: "已借出",
+  returned: "已歸還",
+};
+
+export default function AdminConsole() {
+  const [authed, setAuthed] = useState<boolean | null>(null);
+  const [password, setPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [data, setData] = useState<AdminData | null>(null);
+  const [tab, setTab] = useState<"overview" | "schedules" | "line" | "balls">(
+    "overview"
+  );
+  const [toast, setToast] = useState<{
+    type: "success" | "danger" | "info";
+    text: string;
+  } | null>(null);
+
+  // Modals
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [showTodayPopup, setShowTodayPopup] = useState(false);
+  const [popupDismissed, setPopupDismissed] = useState(false);
+
+  // New schedule form
+  const [schedTitle, setSchedTitle] = useState("");
+  const [schedDate, setSchedDate] = useState("");
+  const [schedNote, setSchedNote] = useState("");
+  const [schedAutoNotify, setSchedAutoNotify] = useState(true);
+  const [schedItems, setSchedItems] = useState<Record<string, number>>({});
+
+  // New ball form
+  const [newBallName, setNewBallName] = useState("");
+  const [newBallEmoji, setNewBallEmoji] = useState("🏀");
+  const [newBallUnit, setNewBallUnit] = useState("顆");
+  const [newBallMax, setNewBallMax] = useState(2);
+
+  // Settings draft
+  const [settingsDraft, setSettingsDraft] = useState<AppSettings | null>(null);
+  const [pushingLine, setPushingLine] = useState(false);
+
+  const notify = (type: "success" | "danger" | "info", text: string) => {
+    setToast({ type, text });
+    setTimeout(() => setToast(null), 4500);
+  };
+
+  const loadAdminData = useCallback(async () => {
+    const res = await fetch("/api/admin/data", { cache: "no-store" });
+    if (res.status === 401) {
+      setAuthed(false);
+      return;
+    }
+    const json: AdminData = await res.json();
+    setAuthed(true);
+    setData(json);
+    setSettingsDraft(json.settings);
+    if (!schedDate) setSchedDate(json.todayDate);
+    if (json.todayEvents.length > 0 && !popupDismissed) {
+      setShowTodayPopup(true);
+    }
+  }, [popupDismissed, schedDate]);
+
+  useEffect(() => {
+    let active = true;
+    const init = async () => {
+      if (active) {
+        await loadAdminData();
+      }
+    };
+    void init();
+    return () => {
+      active = false;
+    };
+  }, [loadAdminData]);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError("");
+    const res = await fetch("/api/admin/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    });
+    if (!res.ok) {
+      setAuthError("管理密碼錯誤（預設為 1234）");
+      return;
+    }
+    setPassword("");
+    await loadAdminData();
+  };
+
+  const handleLogout = async () => {
+    await fetch("/api/admin/auth", { method: "DELETE" });
+    setAuthed(false);
+    setData(null);
+  };
+
+  const ballMap = useMemo(
+    () => new Map((data?.ballTypes || []).map((b) => [b.id, b])),
+    [data?.ballTypes]
+  );
+
+  const copyBorrowList = () => {
+    if (!data) return;
+    const lines = data.ballTypes
+      .filter((b) => (data.summary[b.id] || 0) > 0)
+      .map((b) => `${b.emoji} ${b.name}：${data.summary[b.id]} ${b.unit}`);
+
+    if (lines.length === 0) {
+      notify("info", "目前沒有任何借球登記。");
+      return;
+    }
+
+    const text = `📋 ${data.settings.className} 借球總清單（共 ${data.registrations.length} 人）\n${lines.join("\n")}`;
+    navigator.clipboard.writeText(text);
+    notify("success", "已複製本週借球總清單！");
+  };
+
+  const handleBorrowAndReset = async () => {
+    const res = await fetch("/api/admin/borrow-reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note: "康樂股長確認借球並重置" }),
+    });
+    setShowResetConfirm(false);
+    if (res.ok) {
+      notify("success", "✅ 已歸檔本週清單，並將所有同學登記洗掉重置為 0！");
+      await loadAdminData();
+    } else {
+      notify("danger", "重置失敗，請重試。");
+    }
+  };
+
+  const handleRegStatus = async (
+    status: RegistrationStatus,
+    id?: string,
+    applyAll?: boolean
+  ) => {
+    await fetch("/api/admin/registrations", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, status, applyAll }),
+    });
+    await loadAdminData();
+  };
+
+  const handleDeleteReg = async (id: string) => {
+    await fetch("/api/admin/registrations", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    await loadAdminData();
+  };
+
+  const handleCreateSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch("/api/admin/schedules", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: schedTitle,
+        targetDate: schedDate,
+        note: schedNote,
+        autoNotify: schedAutoNotify,
+        items: schedItems,
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      notify("danger", json.error || "新增排程失敗");
+      return;
+    }
+    setSchedTitle("");
+    setSchedNote("");
+    setSchedItems({});
+    notify("success", "已新增預約排程！日期當天打開後台將會自動跳出提醒。");
+    await loadAdminData();
+  };
+
+  const handleToggleSchedule = async (ev: ScheduledEvent) => {
+    await fetch("/api/admin/schedules", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: ev.id, isCompleted: !ev.isCompleted }),
+    });
+    await loadAdminData();
+  };
+
+  const handleDeleteSchedule = async (id: string) => {
+    await fetch("/api/admin/schedules", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    await loadAdminData();
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!settingsDraft) return;
+    const res = await fetch("/api/admin/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(settingsDraft),
+    });
+    if (res.ok) {
+      notify("success", "✅ 設定已儲存！");
+      await loadAdminData();
+    } else {
+      notify("danger", "儲存設定失敗");
+    }
+  };
+
+  const handleToggleOpenNow = async () => {
+    if (!data) return;
+    await fetch("/api/admin/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isOpen: !data.settings.isOpen }),
+    });
+    await loadAdminData();
+  };
+
+  const handlePushLineNow = async () => {
+    setPushingLine(true);
+    try {
+      const res = await fetch("/api/line/push", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ groupId: settingsDraft?.lineGroupId }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify("danger", json.error || "發送失敗");
+      } else {
+        notify("success", "🚀 已成功推播借球通知到 LINE 班級群組！");
+        await loadAdminData();
+      }
+    } finally {
+      setPushingLine(false);
+    }
+  };
+
+  const copyAnnouncementText = () => {
+    if (!data || !settingsDraft) return;
+    const origin =
+      settingsDraft.siteUrl ||
+      (typeof window !== "undefined" ? window.location.origin : "");
+    const deadline = settingsDraft.scheduleEnabled
+      ? `${DAY_NAMES[settingsDraft.closeDay]} ${settingsDraft.closeTime}`
+      : "登記截止";
+    const msg =
+      settingsDraft.lineMessageTemplate.replace("{deadline}", deadline) +
+      `\n\n👉 立即用學號登記：\n${origin}`;
+    navigator.clipboard.writeText(msg);
+    notify("success", "已複製 LINE 群組公告文案，可直接貼到群組！");
+  };
+
+  const handleAddBall = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch("/api/admin/balls", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: newBallName,
+        emoji: newBallEmoji,
+        unit: newBallUnit,
+        maxPerStudent: newBallMax,
+      }),
+    });
+    if (res.ok) {
+      setNewBallName("");
+      notify("success", "已新增球類項目");
+      await loadAdminData();
+    }
+  };
+
+  const handleToggleBall = async (ball: BallType) => {
+    await fetch("/api/admin/balls", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: ball.id, active: !ball.active }),
+    });
+    await loadAdminData();
+  };
+
+  const handleDeleteBall = async (id: string) => {
+    await fetch("/api/admin/balls", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    await loadAdminData();
+  };
+
+  // Loading state
+  if (authed === null) {
+    return (
+      <div className="page-shell">
+        <div className="container" style={{ textAlign: "center", paddingTop: 80 }}>
+          <p className="helper-text">驗證管理員權限中...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Login Gate
+  if (!authed) {
+    return (
+      <div className="page-shell">
+        <div className="container" style={{ maxWidth: 420, paddingTop: 72 }}>
+          <div className="card">
+            <div style={{ textAlign: "center", marginBottom: 18 }}>
+              <div
+                className="brand-icon"
+                style={{ margin: "0 auto 12px", width: 48, height: 48 }}
+              >
+                <Lock size={22} />
+              </div>
+              <h1 style={{ fontSize: 20, fontWeight: 800 }}>康樂股長管理後台</h1>
+              <p className="helper-text" style={{ marginTop: 4 }}>
+                請輸入管理密碼（預設為 <code>1234</code>）
+              </p>
+            </div>
+
+            {authError && (
+              <div className="banner danger" style={{ marginBottom: 12 }}>
+                {authError}
+              </div>
+            )}
+
+            <form onSubmit={handleLogin} className="field" style={{ gap: 12 }}>
+              <input
+                type="password"
+                className="input"
+                placeholder="輸入管理密碼"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoFocus
+                required
+              />
+              <button type="submit" className="btn btn-primary btn-lg">
+                登入後台
+              </button>
+              <Link
+                href="/"
+                className="btn btn-ghost"
+                style={{ justifyContent: "center" }}
+              >
+                <ArrowLeft size={16} />
+                返回同學登記頁
+              </Link>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!data || !settingsDraft) return null;
+
+  const webhookUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/api/line/webhook`
+      : "/api/line/webhook";
+
+  return (
+    <div className="page-shell">
+      <header className="topbar">
+        <div className="topbar-inner">
+          <div className="brand">
+            <div className="brand-icon">
+              <Trophy size={20} />
+            </div>
+            <div>
+              <div className="brand-title">康樂股長控制台</div>
+              <div className="brand-sub">{data.settings.className}</div>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button
+              type="button"
+              onClick={handleToggleOpenNow}
+              className={`status-badge ${data.isCurrentlyOpen ? "open" : "closed"}`}
+              style={{ cursor: "pointer" }}
+              title="點擊切換開放/暫停登記"
+            >
+              {data.isCurrentlyOpen ? "● 登記開放中" : "● 已暫停登記"}
+            </button>
+            <Link href="/" className="btn btn-secondary btn-sm">
+              <ArrowLeft size={15} />
+              前台
+            </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="btn btn-ghost btn-sm"
+              title="登出"
+            >
+              <LogOut size={15} />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="container">
+        {toast && <div className={`banner ${toast.type}`}>{toast.text}</div>}
+
+        {data.todayEvents.length > 0 && (
+          <div className="banner info">
+            <Sparkles size={20} style={{ flexShrink: 0, marginTop: 2 }} />
+            <div style={{ flex: 1 }}>
+              <strong>今日預約排程提醒（{data.todayDate}）！</strong>
+              {data.todayEvents.map((ev) => {
+                const itemsStr = Object.entries(ev.items)
+                  .filter(([, q]) => q > 0)
+                  .map(([id, q]) => {
+                    const b = ballMap.get(id);
+                    return b ? `${b.emoji}${b.name}×${q}` : `${id}×${q}`;
+                  })
+                  .join("、");
+                return (
+                  <div
+                    key={ev.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 10,
+                      marginTop: 6,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <span>
+                      📌 <strong>{ev.title}</strong>：{itemsStr || "無指定球數"}
+                      {ev.note ? `（${ev.note}）` : ""}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => handleToggleSchedule(ev)}
+                    >
+                      <Check size={14} /> 標記已處理
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="tabs">
+          <button
+            type="button"
+            className={`tab-btn ${tab === "overview" ? "active" : ""}`}
+            onClick={() => setTab("overview")}
+          >
+            📊 本週借球總覽 ({data.registrations.length})
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${tab === "schedules" ? "active" : ""}`}
+            onClick={() => setTab("schedules")}
+          >
+            <CalendarPlus size={16} /> 預約排程 ({data.scheduledEvents.filter((e) => !e.isCompleted).length})
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${tab === "line" ? "active" : ""}`}
+            onClick={() => setTab("line")}
+          >
+            <Bell size={16} /> LINE 群組推播設定
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${tab === "balls" ? "active" : ""}`}
+            onClick={() => setTab("balls")}
+          >
+            <Settings2 size={16} /> 球類與歷史歸檔
+          </button>
+        </div>
+
+        {/* TAB 1: OVERVIEW */}
+        {tab === "overview" && (
+          <>
+            <section className="card">
+              <div className="card-header">
+                <h1 className="card-title">本週需借球總數</h1>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={copyBorrowList}
+                  >
+                    <Copy size={15} /> 複製借球清單
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    onClick={() => setShowResetConfirm(true)}
+                  >
+                    <RotateCcw size={15} /> 確認借球並洗掉紀錄
+                  </button>
+                </div>
+              </div>
+
+              <div className="summary-grid">
+                {data.ballTypes.map((ball) => {
+                  const count = data.summary[ball.id] || 0;
+                  return (
+                    <div
+                      key={ball.id}
+                      className={`summary-tile ${count > 0 ? "has-count" : ""}`}
+                    >
+                      <div className="summary-tile-top">
+                        <span>{ball.emoji}</span>
+                        <span>{ball.name}</span>
+                      </div>
+                      <div className="summary-tile-num">
+                        {count}{" "}
+                        <span style={{ fontSize: 13, fontWeight: 500 }}>
+                          {ball.unit}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className="card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  同學登記明細（{data.registrations.length} 人）
+                </h2>
+                {data.registrations.length > 0 && (
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => handleRegStatus("borrowed", undefined, true)}
+                    >
+                      全部標記已借出
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-success btn-sm"
+                      onClick={() => handleRegStatus("returned", undefined, true)}
+                    >
+                      <CheckCheck size={14} /> 全部標記已歸還
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {data.registrations.length === 0 ? (
+                <p className="helper-text" style={{ padding: "20px 0", textAlign: "center" }}>
+                  目前尚無同學登記借球。您可以到「LINE 群組推播設定」發送提醒到班級群組！
+                </p>
+              ) : (
+                <div className="reg-list">
+                  {data.registrations.map((reg) => {
+                    const itemsText = Object.entries(reg.items)
+                      .filter(([, q]) => q > 0)
+                      .map(([id, q]) => {
+                        const b = ballMap.get(id);
+                        return b ? `${b.emoji} ${b.name}×${q}` : `${id}×${q}`;
+                      })
+                      .join("、");
+
+                    return (
+                      <div key={reg.id} className="reg-row">
+                        <div className="reg-info">
+                          <div className="reg-student">
+                            <span>{reg.studentId}</span>
+                            {reg.studentName && (
+                              <span style={{ color: "var(--text-muted)", fontWeight: 500 }}>
+                                ({reg.studentName})
+                              </span>
+                            )}
+                            <span className={`status-badge ${reg.status}`}>
+                              {STATUS_LABELS[reg.status]}
+                            </span>
+                          </div>
+                          <div className="reg-items-text">{itemsText}</div>
+                          {reg.note && <div className="reg-note">備註：{reg.note}</div>}
+                        </div>
+
+                        <div className="reg-actions">
+                          <select
+                            className="select"
+                            style={{ width: "auto", padding: "6px 10px", fontSize: 13 }}
+                            value={reg.status}
+                            onChange={(e) =>
+                              handleRegStatus(
+                                e.target.value as RegistrationStatus,
+                                reg.id
+                              )
+                            }
+                          >
+                            <option value="pending">待借出</option>
+                            <option value="borrowed">已借出</option>
+                            <option value="returned">已歸還</option>
+                          </select>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => handleDeleteReg(reg.id)}
+                            title="刪除此筆"
+                          >
+                            <Trash2 size={15} color="var(--danger)" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </>
+        )}
+
+        {/* TAB 2: SCHEDULES */}
+        {tab === "schedules" && (
+          <>
+            <section className="card">
+              <div className="card-header">
+                <h1 className="card-title">新增預約排程（考試 / 活動用球）</h1>
+              </div>
+              <p className="helper-text" style={{ marginBottom: 14 }}>
+                預先輸入某一天（例如週五或幾月幾號考試）要借的球數，到了那一天打開後台就會自動跳出提醒，也會顯示在同學首頁與 LINE 推播中！
+              </p>
+
+              <form onSubmit={handleCreateSchedule}>
+                <div className="field-grid">
+                  <div className="field">
+                    <label htmlFor="schedTitle">活動 / 考試名稱</label>
+                    <input
+                      id="schedTitle"
+                      className="input"
+                      placeholder="例如：體育課排球考試"
+                      value={schedTitle}
+                      onChange={(e) => setSchedTitle(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="schedDate">指定日期</label>
+                    <input
+                      id="schedDate"
+                      type="date"
+                      className="input"
+                      value={schedDate}
+                      onChange={(e) => setSchedDate(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="field" style={{ marginTop: 14 }}>
+                  <label>預定要借的球類數量</label>
+                  <div className="ball-grid">
+                    {data.ballTypes.map((ball) => {
+                      const q = schedItems[ball.id] || 0;
+                      return (
+                        <div
+                          key={ball.id}
+                          className={`ball-card ${q > 0 ? "selected" : ""}`}
+                          style={{ padding: 10 }}
+                        >
+                          <div className="ball-card-top">
+                            <span>{ball.emoji}</span>
+                            <span style={{ fontWeight: 700, fontSize: 14 }}>
+                              {ball.name}
+                            </span>
+                          </div>
+                          <div className="stepper">
+                            <button
+                              type="button"
+                              className="stepper-btn"
+                              onClick={() =>
+                                setSchedItems((p) => ({
+                                  ...p,
+                                  [ball.id]: Math.max(0, (p[ball.id] || 0) - 1),
+                                }))
+                              }
+                            >
+                              −
+                            </button>
+                            <span className="stepper-val">{q}</span>
+                            <button
+                              type="button"
+                              className="stepper-btn"
+                              onClick={() =>
+                                setSchedItems((p) => ({
+                                  ...p,
+                                  [ball.id]: (p[ball.id] || 0) + 1,
+                                }))
+                              }
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="field-grid" style={{ marginTop: 14 }}>
+                  <div className="field">
+                    <label htmlFor="schedNote">備註</label>
+                    <input
+                      id="schedNote"
+                      className="input"
+                      placeholder="例如：第 3-4 節操場集合"
+                      value={schedNote}
+                      onChange={(e) => setSchedNote(e.target.value)}
+                    />
+                  </div>
+                  <div className="field" style={{ justifyContent: "flex-end" }}>
+                    <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={schedAutoNotify}
+                        onChange={(e) => setSchedAutoNotify(e.target.checked)}
+                      />
+                      當天早上自動包含在 LINE 提醒中
+                    </label>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ marginTop: 16 }}
+                >
+                  <Plus size={16} /> 新增預約排程
+                </button>
+              </form>
+            </section>
+
+            <section className="card">
+              <div className="card-header">
+                <h2 className="card-title">已排程列表</h2>
+              </div>
+              {data.scheduledEvents.length === 0 ? (
+                <p className="helper-text">目前沒有預約排程。</p>
+              ) : (
+                <div className="reg-list">
+                  {data.scheduledEvents.map((ev) => {
+                    const isToday = ev.targetDate === data.todayDate;
+                    const list = Object.entries(ev.items)
+                      .filter(([, q]) => q > 0)
+                      .map(([id, q]) => {
+                        const b = ballMap.get(id);
+                        return b ? `${b.emoji}${b.name}×${q}` : `${id}×${q}`;
+                      })
+                      .join("、");
+                    return (
+                      <div
+                        key={ev.id}
+                        className="reg-row"
+                        style={{
+                          borderColor: isToday ? "var(--primary)" : undefined,
+                          background: isToday ? "var(--primary-soft)" : undefined,
+                          opacity: ev.isCompleted ? 0.6 : 1,
+                        }}
+                      >
+                        <div className="reg-info">
+                          <div className="reg-student">
+                            <span>{ev.targetDate}</span>
+                            <span>{ev.title}</span>
+                            {isToday && !ev.isCompleted && (
+                              <span className="status-badge pending">就是今天！</span>
+                            )}
+                            {ev.isCompleted && (
+                              <span className="status-badge returned">已處理</span>
+                            )}
+                          </div>
+                          <div className="reg-items-text">
+                            {list || "未指定球數"}
+                          </div>
+                          {ev.note && <div className="reg-note">備註：{ev.note}</div>}
+                        </div>
+                        <div className="reg-actions">
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => handleToggleSchedule(ev)}
+                          >
+                            {ev.isCompleted ? "恢復未處理" : "標記已處理"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => handleDeleteSchedule(ev.id)}
+                          >
+                            <Trash2 size={15} color="var(--danger)" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </>
+        )}
+
+        {/* TAB 3: LINE & SCHEDULE SETTINGS */}
+        {tab === "line" && (
+          <>
+            <section className="card">
+              <div className="card-header">
+                <h1 className="card-title">LINE 班級群組自動推播</h1>
+                <span
+                  className={`status-badge ${data.lineEnvConfigured ? "open" : "pending"}`}
+                >
+                  {data.lineEnvConfigured
+                    ? "Bot Token 已設定"
+                    : "尚未設定 LINE 環境變數"}
+                </span>
+              </div>
+
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 16 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handlePushLineNow}
+                  disabled={pushingLine}
+                >
+                  <Send size={16} />
+                  {pushingLine ? "發送中..." : "立即發送到 LINE 群組"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={copyAnnouncementText}
+                >
+                  <Copy size={16} /> 一鍵複製群組公告文案
+                </button>
+              </div>
+
+              <div className="banner info" style={{ marginBottom: 16 }}>
+                <div style={{ fontSize: 13 }}>
+                  <strong>📌 LINE Bot 串接步驟（只需設定一次）：</strong>
+                  <ol style={{ paddingLeft: 18, marginTop: 6, lineHeight: 1.7 }}>
+                    <li>
+                      至 LINE Developers 建立一個 Messaging API Channel，取得{" "}
+                      <code>Channel Access Token</code> 與 <code>Channel Secret</code>，填入部署環境變數{" "}
+                      <code>LINE_CHANNEL_ACCESS_TOKEN</code>、<code>LINE_CHANNEL_SECRET</code>。
+                    </li>
+                    <li>
+                      在 LINE Developers 後台將 Webhook URL 設為：
+                      <div className="code-box" style={{ marginTop: 4 }}>
+                        {webhookUrl}
+                      </div>
+                    </li>
+                    <li>
+                      將您的 LINE 官方帳號 Bot 邀請進「班級群組」（或在群組裡輸入{" "}
+                      <code>!綁定群組</code>），系統會自動抓到群組 ID 並填入下方欄位！
+                    </li>
+                  </ol>
+                </div>
+              </div>
+
+              <form onSubmit={handleSaveSettings}>
+                <div className="field-grid">
+                  <div className="field">
+                    <label htmlFor="className">網站 / 班級標題</label>
+                    <input
+                      id="className"
+                      className="input"
+                      value={settingsDraft.className}
+                      onChange={(e) =>
+                        setSettingsDraft({
+                          ...settingsDraft,
+                          className: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="lineGroupId">已綁定 LINE 群組 ID</label>
+                    <input
+                      id="lineGroupId"
+                      className="input"
+                      placeholder="加入群組後自動填入，或手動貼上 C..."
+                      value={settingsDraft.lineGroupId}
+                      onChange={(e) =>
+                        setSettingsDraft({
+                          ...settingsDraft,
+                          lineGroupId: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="lineNotifyDay">每週固定推播日</label>
+                    <select
+                      id="lineNotifyDay"
+                      className="select"
+                      value={settingsDraft.lineNotifyDay}
+                      onChange={(e) =>
+                        setSettingsDraft({
+                          ...settingsDraft,
+                          lineNotifyDay: Number(e.target.value),
+                        })
+                      }
+                    >
+                      {DAY_NAMES.map((d, i) => (
+                        <option key={d} value={i}>
+                          每{d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="lineNotifyTime">每週推播時間（台灣時間）</label>
+                    <input
+                      id="lineNotifyTime"
+                      type="time"
+                      className="input"
+                      value={settingsDraft.lineNotifyTime}
+                      onChange={(e) =>
+                        setSettingsDraft({
+                          ...settingsDraft,
+                          lineNotifyTime: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="divider" />
+
+                <div className="field" style={{ marginBottom: 12 }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={settingsDraft.scheduleEnabled}
+                      onChange={(e) =>
+                        setSettingsDraft({
+                          ...settingsDraft,
+                          scheduleEnabled: e.target.checked,
+                        })
+                      }
+                    />
+                    啟用每週自動開放 / 截止登記時段
+                  </label>
+                </div>
+
+                {settingsDraft.scheduleEnabled && (
+                  <div className="field-grid" style={{ marginBottom: 14 }}>
+                    <div className="field">
+                      <label>開放登記時間</label>
+                      <div className="input-row">
+                        <select
+                          className="select"
+                          value={settingsDraft.openDay}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              openDay: Number(e.target.value),
+                            })
+                          }
+                        >
+                          {DAY_NAMES.map((d, i) => (
+                            <option key={d} value={i}>
+                              {d}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="time"
+                          className="input"
+                          value={settingsDraft.openTime}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              openTime: e.target.value,
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+                    <div className="field">
+                      <label>截止登記時間</label>
+                      <div className="input-row">
+                        <select
+                          className="select"
+                          value={settingsDraft.closeDay}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              closeDay: Number(e.target.value),
+                            })
+                          }
+                        >
+                          {DAY_NAMES.map((d, i) => (
+                            <option key={d} value={i}>
+                              {d}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="time"
+                          className="input"
+                          value={settingsDraft.closeTime}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              closeTime: e.target.value,
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="field" style={{ marginBottom: 14 }}>
+                  <label htmlFor="lineMessageTemplate">
+                    LINE 推播訊息內容（可用 {"{deadline}"} 代表截止時間）
+                  </label>
+                  <textarea
+                    id="lineMessageTemplate"
+                    className="textarea"
+                    rows={3}
+                    value={settingsDraft.lineMessageTemplate}
+                    onChange={(e) =>
+                      setSettingsDraft({
+                        ...settingsDraft,
+                        lineMessageTemplate: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+
+                <div className="field" style={{ marginBottom: 14 }}>
+                  <label htmlFor="announcement">網站首頁公告</label>
+                  <input
+                    id="announcement"
+                    className="input"
+                    value={settingsDraft.announcement}
+                    onChange={(e) =>
+                      setSettingsDraft({
+                        ...settingsDraft,
+                        announcement: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+
+                <div className="field" style={{ marginBottom: 16 }}>
+                  <label htmlFor="siteUrl">公開網址（LINE 卡片按鈕連結用，選填）</label>
+                  <input
+                    id="siteUrl"
+                    className="input"
+                    placeholder="https://your-app.vercel.app"
+                    value={settingsDraft.siteUrl}
+                    onChange={(e) =>
+                      setSettingsDraft({
+                        ...settingsDraft,
+                        siteUrl: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+
+                <button type="submit" className="btn btn-primary">
+                  儲存推播與時段設定
+                </button>
+              </form>
+            </section>
+          </>
+        )}
+
+        {/* TAB 4: BALLS & ARCHIVES */}
+        {tab === "balls" && (
+          <>
+            <section className="card">
+              <div className="card-header">
+                <h1 className="card-title">球類項目管理</h1>
+              </div>
+
+              <form
+                onSubmit={handleAddBall}
+                style={{
+                  display: "flex",
+                  gap: 8,
+                  flexWrap: "wrap",
+                  marginBottom: 16,
+                }}
+              >
+                <input
+                  className="input"
+                  style={{ width: 64, textAlign: "center" }}
+                  value={newBallEmoji}
+                  onChange={(e) => setNewBallEmoji(e.target.value)}
+                  placeholder="🏀"
+                />
+                <input
+                  className="input"
+                  style={{ flex: 1, minWidth: 140 }}
+                  value={newBallName}
+                  onChange={(e) => setNewBallName(e.target.value)}
+                  placeholder="球類名稱（例如：網球拍）"
+                  required
+                />
+                <input
+                  className="input"
+                  style={{ width: 72 }}
+                  value={newBallUnit}
+                  onChange={(e) => setNewBallUnit(e.target.value)}
+                  placeholder="單位"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  className="input"
+                  style={{ width: 90 }}
+                  value={newBallMax}
+                  onChange={(e) => setNewBallMax(Number(e.target.value))}
+                  title="每人上限"
+                />
+                <button type="submit" className="btn btn-primary">
+                  <Plus size={16} /> 新增
+                </button>
+              </form>
+
+              <div className="reg-list">
+                {data.ballTypes.map((b) => (
+                  <div key={b.id} className="reg-row">
+                    <div className="reg-info">
+                      <div className="reg-student">
+                        <span>{b.emoji}</span>
+                        <span>{b.name}</span>
+                        <span className="helper-text">
+                          （單位：{b.unit} · 每人上限 {b.maxPerStudent}）
+                        </span>
+                      </div>
+                    </div>
+                    <div className="reg-actions">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => handleToggleBall(b)}
+                      >
+                        {b.active ? "停用" : "啟用"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => handleDeleteBall(b.id)}
+                      >
+                        <Trash2 size={15} color="var(--danger)" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <History size={18} /> 歷史借球歸檔紀錄
+                </h2>
+              </div>
+              {data.archives.length === 0 ? (
+                <p className="helper-text">
+                  尚未有歸檔紀錄。當您點擊「確認借球並洗掉紀錄」後，每週清單會自動備份在這裡。
+                </p>
+              ) : (
+                <div className="reg-list">
+                  {data.archives.map((arch) => {
+                    const summaryText = Object.entries(arch.summary)
+                      .filter(([, q]) => q > 0)
+                      .map(([id, q]) => {
+                        const b = ballMap.get(id);
+                        return b ? `${b.emoji}${b.name}×${q}` : `${id}×${q}`;
+                      })
+                      .join("、");
+                    return (
+                      <div key={arch.id} className="reg-row">
+                        <div className="reg-info">
+                          <div className="reg-student">
+                            <span>
+                              {new Date(arch.archivedAt).toLocaleString("zh-TW", {
+                                timeZone: "Asia/Taipei",
+                              })}
+                            </span>
+                            <span className="status-badge returned">
+                              {arch.totalRegistrations} 人登記
+                            </span>
+                          </div>
+                          <div className="reg-items-text">
+                            {summaryText || "無數量"}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </>
+        )}
+      </main>
+
+      {/* Confirm Borrow & Wash Reset Modal */}
+      {showResetConfirm && (
+        <div className="modal-backdrop">
+          <div className="modal-box">
+            <h3 className="modal-title">
+              <RotateCcw size={20} color="var(--danger)" />
+              確認借球並洗掉本週紀錄？
+            </h3>
+            <p className="modal-desc">
+              按下確定後，目前的 <strong>{data.registrations.length} 筆</strong>{" "}
+              同學登記將會自動備份到「歷史歸檔」，並<strong>清空所有人的登記紀錄</strong>
+              ，讓下一輪同學可以重新填寫！
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setShowResetConfirm(false)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={handleBorrowAndReset}
+              >
+                確認借球並清空重來
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Today's Scheduled Event Auto Popup Modal */}
+      {showTodayPopup && data.todayEvents.length > 0 && (
+        <div className="modal-backdrop">
+          <div className="modal-box">
+            <h3 className="modal-title">
+              <Sparkles size={20} color="var(--primary)" />
+              今日預約排程跳出提醒！
+            </h3>
+            <p className="modal-desc">
+              今天（<strong>{data.todayDate}</strong>）有您預先設定好的用球排程：
+            </p>
+
+            <div className="reg-list">
+              {data.todayEvents.map((ev) => {
+                const list = Object.entries(ev.items)
+                  .filter(([, q]) => q > 0)
+                  .map(([id, q]) => {
+                    const b = ballMap.get(id);
+                    return b ? `${b.emoji} ${b.name} × ${q} ${b.unit}` : `${id} × ${q}`;
+                  })
+                  .join("\n");
+                return (
+                  <div
+                    key={ev.id}
+                    className="reg-row"
+                    style={{ background: "var(--primary-soft)", borderColor: "var(--primary-border)" }}
+                  >
+                    <div className="reg-info" style={{ width: "100%" }}>
+                      <div className="reg-student">📌 {ev.title}</div>
+                      <pre
+                        style={{
+                          fontFamily: "inherit",
+                          fontSize: 14,
+                          marginTop: 4,
+                          whiteSpace: "pre-wrap",
+                        }}
+                      >
+                        {list || "未指定球數"}
+                      </pre>
+                      {ev.note && <div className="reg-note">備註：{ev.note}</div>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setShowTodayPopup(false);
+                  setPopupDismissed(true);
+                }}
+              >
+                我知道了
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={async () => {
+                  for (const ev of data.todayEvents) {
+                    await handleToggleSchedule(ev);
+                  }
+                  setShowTodayPopup(false);
+                  setPopupDismissed(true);
+                  notify("success", "已將今日排程標記為已處理！");
+                }}
+              >
+                <Check size={16} /> 全部標記為已處理
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

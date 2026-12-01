@@ -1,0 +1,68 @@
+export interface BallType {
+  id: string;
+  name: string;
+  emoji: string;
+  unit: string;
+  maxPerStudent: number;
+  totalStock: number;
+  active: boolean;
+  sortOrder: number;
+}
+
+export type RegistrationStatus = "pending" | "borrowed" | "returned";
+
+export interface Registration {
+  id: string;
+  studentId: string;
+  studentName: string;
+  items: Record<string, number>; // ballId -> quantity
+  note: string;
+  status: RegistrationStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScheduledEvent {
+  id: string;
+  title: string;
+  targetDate: string; // YYYY-MM-DD in Asia/Taipei
+  items: Record<string, number>; // ballId -> quantity
+  note: string;
+  isCompleted: boolean;
+  autoNotify: boolean;
+  createdAt: string;
+}
+
+export interface BorrowArchive {
+  id: string;
+  archivedAt: string;
+  totalRegistrations: number;
+  summary: Record<string, number>;
+  registrations: Registration[];
+  note: string;
+}
+
+export interface AppSettings {
+  className: string;
+  isOpen: boolean;
+  scheduleEnabled: boolean;
+  openDay: number; // 0 = Sun, 1 = Mon, ..., 6 = Sat
+  openTime: string; // HH:mm
+  closeDay: number;
+  closeTime: string; // HH:mm
+  lineNotifyDay: number; // 0-6
+  lineNotifyTime: string; // HH:mm
+  lineGroupId: string;
+  lineMessageTemplate: string;
+  siteUrl: string;
+  lastNotifiedAt: string | null;
+  announcement: string;
+}
+
+export interface DatabaseState {
+  ballTypes: BallType[];
+  registrations: Registration[];
+  scheduledEvents: ScheduledEvent[];
+  archives: BorrowArchive[];
+  settings: AppSettings;
+}
