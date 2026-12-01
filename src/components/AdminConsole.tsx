@@ -517,7 +517,7 @@ export default function AdminConsole() {
             className={`tab-btn ${tab === "line" ? "active" : ""}`}
             onClick={() => setTab("line")}
           >
-            <Bell size={16} /> LINE 群組推播設定
+            <Bell size={16} /> 群組通知 / iPhone 捷徑
           </button>
           <button
             type="button"
@@ -856,12 +856,79 @@ export default function AdminConsole() {
           </>
         )}
 
-        {/* TAB 3: LINE & SCHEDULE SETTINGS */}
+        {/* TAB 3: LINE & IPHONE SHORTCUTS */}
         {tab === "line" && (
           <>
             <section className="card">
               <div className="card-header">
-                <h1 className="card-title">LINE 班級群組自動推播</h1>
+                <h1 className="card-title">📱 iPhone 捷徑自動排程（免設 LINE Bot）</h1>
+                <span className="status-badge open">推薦最簡單</span>
+              </div>
+              <p className="helper-text" style={{ marginBottom: 12 }}>
+                直接用 iPhone 內建「捷徑」App 的「自動化」功能，每週固定時間自動抓取最新借球公告與連結，傳送到班級 LINE 群組！
+              </p>
+
+              <div className="banner success" style={{ marginBottom: 14 }}>
+                <div style={{ fontSize: 13, width: "100%" }}>
+                  <strong>🍎 iPhone 捷徑設定步驟（只需 1 分鐘）：</strong>
+                  <ol style={{ paddingLeft: 18, marginTop: 6, lineHeight: 1.75 }}>
+                    <li>
+                      打開 iPhone <strong>「捷徑」App →「自動化」→ 右上角「+」→「特定時間」</strong>，選擇每週固定星期與時間（例如每週一 12:00），並選「立即執行」。
+                    </li>
+                    <li>
+                      加入動作 <strong>「取得 URL 內容」</strong>，貼上這個專屬文字網址（會自動帶入截止時間與當日考試排程）：
+                      <div
+                        className="code-box"
+                        style={{
+                          marginTop: 6,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                        }}
+                      >
+                        <span>
+                          {typeof window !== "undefined"
+                            ? `${window.location.origin}/api/shortcut-text`
+                            : "/api/shortcut-text"}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            const url =
+                              typeof window !== "undefined"
+                                ? `${window.location.origin}/api/shortcut-text`
+                                : "/api/shortcut-text";
+                            navigator.clipboard.writeText(url);
+                            notify("success", "已複製 iPhone 捷徑專用網址！");
+                          }}
+                        >
+                          <Copy size={14} /> 複製
+                        </button>
+                      </div>
+                    </li>
+                    <li>
+                      再加入動作 <strong>「傳送訊息」（LINE）</strong>，收件人選「班級群組」，訊息內容放入上一步的「URL 內容」即可！
+                    </li>
+                  </ol>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={copyAnnouncementText}
+                >
+                  <Copy size={16} /> 一鍵複製目前群組公告文案
+                </button>
+              </div>
+            </section>
+
+            <section className="card">
+              <div className="card-header">
+                <h2 className="card-title">🤖 進階：LINE 官方帳號 Bot 推播（選用）</h2>
                 <span
                   className={`status-badge ${data.lineEnvConfigured ? "open" : "pending"}`}
                 >
