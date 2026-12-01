@@ -53,6 +53,29 @@ const STATUS_LABELS: Record<RegistrationStatus, string> = {
   returned: "已歸還",
 };
 
+const SPORTS_EMOJIS = [
+  { emoji: "🏀", label: "籃球" },
+  { emoji: "🏐", label: "排球" },
+  { emoji: "🏸", label: "羽球" },
+  { emoji: "🏓", label: "桌球 / 匹克球拍" },
+  { emoji: "🎾", label: "網球" },
+  { emoji: "⚽", label: "足球" },
+  { emoji: "🔴", label: "躲避球" },
+  { emoji: "⚾", label: "棒球" },
+  { emoji: "🥎", label: "壘球" },
+  { emoji: "🏈", label: "美式足球" },
+  { emoji: "🏉", label: "橄欖球" },
+  { emoji: "🥏", label: "飛盤" },
+  { emoji: "🏏", label: "板球 / 木球" },
+  { emoji: "🏑", label: "曲棍球" },
+  { emoji: "🥍", label: "袋棍球" },
+  { emoji: "🎱", label: "撞球" },
+  { emoji: "🎳", label: "保齡球" },
+  { emoji: "⛳", label: "高爾夫" },
+  { emoji: "🥊", label: "拳擊" },
+  { emoji: "🏃", label: "田徑 / 接力棒" },
+];
+
 export default function AdminConsole() {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [password, setPassword] = useState("");
@@ -83,6 +106,7 @@ export default function AdminConsole() {
   const [newBallEmoji, setNewBallEmoji] = useState("🏀");
   const [newBallUnit, setNewBallUnit] = useState("顆");
   const [newBallMax, setNewBallMax] = useState(2);
+  const [emojiPickerTarget, setEmojiPickerTarget] = useState<"new" | "edit" | null>(null);
   const [editingBallId, setEditingBallId] = useState<string | null>(null);
   const [ballDraft, setBallDraft] = useState<{
     name: string;
@@ -1377,22 +1401,29 @@ export default function AdminConsole() {
                   display: "flex",
                   gap: 8,
                   flexWrap: "wrap",
-                  marginBottom: 16,
+                  marginBottom: emojiPickerTarget === "new" ? 8 : 16,
                 }}
               >
-                <input
-                  className="input"
-                  style={{ width: 64, textAlign: "center" }}
-                  value={newBallEmoji}
-                  onChange={(e) => setNewBallEmoji(e.target.value)}
-                  placeholder="🏀"
-                />
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ minWidth: 74, fontSize: 18, padding: "6px 10px" }}
+                  onClick={() =>
+                    setEmojiPickerTarget(
+                      emojiPickerTarget === "new" ? null : "new"
+                    )
+                  }
+                  title="點擊選擇球類表情圖示"
+                >
+                  <span>{newBallEmoji}</span>
+                  <span style={{ fontSize: 11, color: "var(--text-muted)" }}>▼</span>
+                </button>
                 <input
                   className="input"
                   style={{ flex: 1, minWidth: 140 }}
                   value={newBallName}
                   onChange={(e) => setNewBallName(e.target.value)}
-                  placeholder="球類名稱（例如：網球拍）"
+                  placeholder="球類名稱（例如：匹克球拍）"
                   required
                 />
                 <input
@@ -1417,30 +1448,72 @@ export default function AdminConsole() {
                 </button>
               </form>
 
+              {emojiPickerTarget === "new" && (
+                <div
+                  style={{
+                    background: "var(--surface-muted)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "var(--radius-md)",
+                    padding: 10,
+                    marginBottom: 16,
+                  }}
+                >
+                  <div className="helper-text" style={{ marginBottom: 8 }}>
+                    點擊選擇球類圖示（滑鼠移上可看名稱）：
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {SPORTS_EMOJIS.map((item) => (
+                      <button
+                        key={item.emoji}
+                        type="button"
+                        className={`btn btn-sm ${
+                          newBallEmoji === item.emoji ? "btn-primary" : "btn-secondary"
+                        }`}
+                        style={{ fontSize: 18, padding: "5px 9px" }}
+                        title={item.label}
+                        onClick={() => {
+                          setNewBallEmoji(item.emoji);
+                          setEmojiPickerTarget(null);
+                        }}
+                      >
+                        {item.emoji}{" "}
+                        <span style={{ fontSize: 11 }}>{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="reg-list">
                 {data.ballTypes.map((b) => {
                   const isEditing = editingBallId === b.id;
                   return (
                     <div key={b.id} className="reg-row">
                       {isEditing ? (
-                        <div
-                          style={{
-                            display: "flex",
-                            gap: 8,
-                            flexWrap: "wrap",
-                            width: "100%",
-                            alignItems: "center",
-                          }}
-                        >
-                          <input
-                            className="input"
-                            style={{ width: 56, textAlign: "center" }}
-                            value={ballDraft.emoji}
-                            onChange={(e) =>
-                              setBallDraft({ ...ballDraft, emoji: e.target.value })
-                            }
-                            title="圖示"
-                          />
+                        <div style={{ width: "100%" }}>
+                          <div
+                            style={{
+                              display: "flex",
+                              gap: 8,
+                              flexWrap: "wrap",
+                              width: "100%",
+                              alignItems: "center",
+                            }}
+                          >
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              style={{ minWidth: 68, fontSize: 18, padding: "6px 10px" }}
+                              onClick={() =>
+                                setEmojiPickerTarget(
+                                  emojiPickerTarget === "edit" ? null : "edit"
+                                )
+                              }
+                              title="點擊選擇球類表情圖示"
+                            >
+                              <span>{ballDraft.emoji}</span>
+                              <span style={{ fontSize: 11, color: "var(--text-muted)" }}>▼</span>
+                            </button>
                           <input
                             className="input"
                             style={{ flex: 1, minWidth: 120 }}
@@ -1503,10 +1576,51 @@ export default function AdminConsole() {
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
-                            onClick={() => setEditingBallId(null)}
+                            onClick={() => {
+                              setEditingBallId(null);
+                              setEmojiPickerTarget(null);
+                            }}
                           >
                             <X size={14} /> 取消
                           </button>
+                          </div>
+                          {emojiPickerTarget === "edit" && (
+                            <div
+                              style={{
+                                background: "var(--surface-muted)",
+                                border: "1px solid var(--border)",
+                                borderRadius: "var(--radius-md)",
+                                padding: 10,
+                                marginTop: 10,
+                              }}
+                            >
+                              <div className="helper-text" style={{ marginBottom: 8 }}>
+                                點擊選擇球類圖示：
+                              </div>
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                {SPORTS_EMOJIS.map((item) => (
+                                  <button
+                                    key={item.emoji}
+                                    type="button"
+                                    className={`btn btn-sm ${
+                                      ballDraft.emoji === item.emoji
+                                        ? "btn-primary"
+                                        : "btn-secondary"
+                                    }`}
+                                    style={{ fontSize: 18, padding: "5px 9px" }}
+                                    title={item.label}
+                                    onClick={() => {
+                                      setBallDraft({ ...ballDraft, emoji: item.emoji });
+                                      setEmojiPickerTarget(null);
+                                    }}
+                                  >
+                                    {item.emoji}{" "}
+                                    <span style={{ fontSize: 11 }}>{item.label}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       ) : (
                         <>
