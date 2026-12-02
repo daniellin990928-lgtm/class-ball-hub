@@ -942,7 +942,7 @@ export default function AdminConsole({
       /\.(jpg|jpeg|png|gif|webp|heic)$/i.test(file.name);
     const isVideo =
       file.type.startsWith("video/") ||
-      /\.(mp4|mov|m4v|webm|avi)$/i.test(file.name);
+      /\.(mp4|mov|m4v|webm|avi|3gp|3g2|mkv|mpeg|mpg|ts|flv|wmv)$/i.test(file.name);
 
     try {
       if (isImage) {
@@ -2091,7 +2091,7 @@ export default function AdminConsole({
                     <input
                       id="popupFile"
                       type="file"
-                      accept="image/*,video/*"
+                      accept="image/*,video/*,.mov,.mp4,.m4v,.webm,.3gp,.avi,.mkv"
                       className="input"
                       disabled={videoCompressing}
                       onChange={handlePopupMediaFile}
@@ -2153,7 +2153,7 @@ export default function AdminConsole({
                         value={pn.mediaUrl.startsWith("data:") ? "" : pn.mediaUrl}
                         onChange={(e) => {
                           const val = e.target.value.trim();
-                          const isVid = /\.(mp4|mov|webm)(\?|$)/i.test(val);
+                          const isVid = /\.(mp4|mov|m4v|webm|3gp|avi|mkv)(\?|$)/i.test(val);
                           updatePopup({
                             mediaUrl: val,
                             mediaType: !val ? "none" : isVid ? "video" : "image",
