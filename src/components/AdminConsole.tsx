@@ -722,7 +722,7 @@ export default function AdminConsole({
       video.src = objUrl;
 
       video.onloadedmetadata = () => {
-        const maxW = 360;
+        const maxW = 720;
         const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
         const w = Math.max(2, Math.floor((video.videoWidth * scale) / 2) * 2);
         const h = Math.max(2, Math.floor((video.videoHeight * scale) / 2) * 2);
@@ -737,10 +737,10 @@ export default function AdminConsole({
           return;
         }
 
-        const stream = canvas.captureStream(20);
+        const stream = canvas.captureStream(24);
         const recorder = new MediaRecorder(stream, {
           mimeType,
-          videoBitsPerSecond: 350_000,
+          videoBitsPerSecond: 1_200_000,
         });
         const chunks: BlobPart[] = [];
         recorder.ondataavailable = (ev) => {
@@ -806,14 +806,14 @@ export default function AdminConsole({
       reader.onload = () => {
         const img = new Image();
         img.onload = () => {
-          const maxW = 800;
+          const maxW = 1000;
           const scale = img.width > maxW ? maxW / img.width : 1;
           const canvas = document.createElement("canvas");
           canvas.width = Math.round(img.width * scale);
           canvas.height = Math.round(img.height * scale);
           const ctx = canvas.getContext("2d");
           ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const compressed = canvas.toDataURL("image/jpeg", 0.68);
+          const compressed = canvas.toDataURL("image/jpeg", 0.78);
           setSettingsDraft({
             ...settingsDraft,
             popupNotice: { ...currPopup, mediaType: "image", mediaUrl: compressed },
@@ -825,7 +825,7 @@ export default function AdminConsole({
       reader.readAsDataURL(file);
     } else if (file.type.startsWith("video/")) {
       let targetBlob: Blob = file;
-      if (file.size > 400 * 1024) {
+      if (file.size > 2.4 * 1024 * 1024) {
         setVideoCompressing(true);
         setVideoProgress(0);
         try {
