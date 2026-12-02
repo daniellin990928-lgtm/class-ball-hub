@@ -12,6 +12,7 @@ import {
   AlertCircle,
   Pause,
   Play,
+  RotateCcw,
   Volume2,
   VolumeX,
   X,
@@ -207,6 +208,68 @@ export default function StudentPortal() {
       if (videoBlobUrl) URL.revokeObjectURL(videoBlobUrl);
     };
   }, [videoBlobUrl]);
+
+  useEffect(() => {
+    const pn = data?.settings.popupNotice;
+    const isMandatoryVideo = Boolean(
+      showPopupNotice &&
+        pn?.enabled &&
+        pn.requireCompletion &&
+        pn.requireVideoEnd &&
+        pn.mediaType === "video" &&
+        pn.mediaUrl &&
+        !videoError
+    );
+    if (!isMandatoryVideo) return;
+
+    if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
+      const ms = navigator.mediaSession;
+      try {
+        ms.setActionHandler("seekto", (details) => {
+          const el = popupVideoRef.current;
+          if (!el) return;
+          const target = details.seekTime ?? 0;
+          if (target <= maxWatchedTimeRef.current + 0.5) {
+            el.currentTime = Math.max(0, target);
+          } else {
+            el.currentTime = maxWatchedTimeRef.current;
+          }
+        });
+        ms.setActionHandler("seekforward", () => {
+          const el = popupVideoRef.current;
+          if (el) el.currentTime = maxWatchedTimeRef.current;
+        });
+        ms.setActionHandler("nexttrack", () => {
+          const el = popupVideoRef.current;
+          if (el) el.currentTime = maxWatchedTimeRef.current;
+        });
+      } catch {
+        // Ignore browsers that don't support specific mediaSession actions
+      }
+    }
+
+    const timer = window.setInterval(() => {
+      const el = popupVideoRef.current;
+      if (!el) return;
+      if (el.playbackRate !== 1) {
+        el.playbackRate = 1;
+      }
+      if (el.currentTime > maxWatchedTimeRef.current + 1.5) {
+        el.currentTime = maxWatchedTimeRef.current;
+      }
+    }, 250);
+
+    return () => {
+      window.clearInterval(timer);
+      if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
+        try {
+          navigator.mediaSession.setActionHandler("seekto", null);
+          navigator.mediaSession.setActionHandler("seekforward", null);
+          navigator.mediaSession.setActionHandler("nexttrack", null);
+        } catch {}
+      }
+    };
+  }, [showPopupNotice, data?.settings.popupNotice, videoError]);
 
   useEffect(() => {
     const init = async () => {
@@ -827,6 +890,14 @@ export default function StudentPortal() {
                             e.currentTarget.currentTime = maxWatchedTimeRef.current;
                           }
                         }}
+                        onSeeked={(e) => {
+                          if (
+                            needVideo &&
+                            e.currentTarget.currentTime > maxWatchedTimeRef.current + 1.5
+                          ) {
+                            e.currentTarget.currentTime = maxWatchedTimeRef.current;
+                          }
+                        }}
                         onTimeUpdate={(e) => {
                           const el = e.currentTarget;
                           if (needVideo && el.currentTime > maxWatchedTimeRef.current + 1.5) {
@@ -840,15 +911,16 @@ export default function StudentPortal() {
                         }}
                         onEnded={(e) => {
                           const el = e.currentTarget;
-                          setVideoPlaying(false);
                           if (
                             needVideo &&
                             el.duration > 0 &&
                             maxWatchedTimeRef.current < el.duration - 2
                           ) {
                             el.currentTime = maxWatchedTimeRef.current;
+                            void el.play().catch(() => {});
                             return;
                           }
+                          setVideoPlaying(false);
                           setVideoEnded(true);
                         }}
                         onError={() => {
@@ -869,8 +941,50 @@ export default function StudentPortal() {
                           borderRadius: "var(--radius-md)",
                           background: "#000",
                           cursor: needVideo ? "pointer" : "default",
+                          display: "block",
                         }}
                       />
+
+                      {needVideo && videoEnded && !videoPlaying && (
+                        <div
+                          style={{
+                            position: "relative",
+                            marginTop: -56,
+                            marginBottom: 16,
+                            display: "flex",
+                            justifyContent: "center",
+                            pointerEvents: "none",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const el = popupVideoRef.current;
+                              if (!el) return;
+                              el.currentTime = 0;
+                              setVideoTime(0);
+                              void el.play().catch(() => {});
+                            }}
+                            title={lang === "en" ? "Replay" : "重新播放"}
+                            style={{
+                              pointerEvents: "auto",
+                              width: 44,
+                              height: 44,
+                              borderRadius: "50%",
+                              border: "2px solid rgba(255,255,255,0.85)",
+                              background: "rgba(0,0,0,0.68)",
+                              color: "#fff",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              cursor: "pointer",
+                              boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
+                            }}
+                          >
+                            <RotateCcw size={20} />
+                          </button>
+                        </div>
+                      )}
 
                       {needVideo && (
                         <div style={{ marginTop: 8 }}>
@@ -912,7 +1026,7 @@ export default function StudentPortal() {
                         }}
                       >
                         {needVideo ? (
-                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                             <button
                               type="button"
                               onClick={() => {
@@ -933,8 +1047,24 @@ export default function StudentPortal() {
                                   ? "Pause"
                                   : "暫停"
                                 : lang === "en"
-                                  ? "Play Video"
-                                  : "播放影片"}
+                                  ? "Play"
+                                  : "播放"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const el = popupVideoRef.current;
+                                if (!el) return;
+                                el.currentTime = 0;
+                                setVideoTime(0);
+                                void el.play().catch(() => {});
+                              }}
+                              className="btn btn-secondary btn-sm"
+                              style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
+                              title={lang === "en" ? "Replay from start" : "從頭重新播放"}
+                            >
+                              <RotateCcw size={14} />
+                              {lang === "en" ? "Replay" : "重播"}
                             </button>
                             <span style={{ fontSize: "0.82rem", color: "var(--text-muted, #6b7280)", fontVariantNumeric: "tabular-nums" }}>
                               {Math.floor(videoTime / 60)}:{String(Math.floor(videoTime % 60)).padStart(2, "0")}
