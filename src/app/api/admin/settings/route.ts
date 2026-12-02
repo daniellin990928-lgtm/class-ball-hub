@@ -99,9 +99,9 @@ export async function PATCH(req: NextRequest) {
 
   await writeDb(db);
 
-  // Clean up old file from Supabase Storage if replaced or removed
+  // Clean up old & any orphaned files from Supabase Storage popup-media bucket
   const nextMediaUrl = db.settings.popupNotice?.mediaUrl || "";
-  if (prevMediaUrl && prevMediaUrl !== nextMediaUrl && prevMediaUrl.includes("/popup-media/")) {
+  if (body.popupNotice !== undefined || (prevMediaUrl && prevMediaUrl !== nextMediaUrl)) {
     const sbUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const sbKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (sbUrl && sbKey) {
@@ -110,9 +110,17 @@ export async function PATCH(req: NextRequest) {
         const supabase = createClient(sbUrl, sbKey, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
-        const oldName = prevMediaUrl.split("/popup-media/")[1]?.split("?")[0];
-        if (oldName) {
-          await supabase.storage.from("popup-media").remove([oldName]);
+        const activeName = nextMediaUrl.includes("/popup-media/")
+          ? nextMediaUrl.split("/popup-media/")[1]?.split("?")[0] || ""
+          : "";
+        const { data: files } = await supabase.storage
+          .from("popup-media")
+          .list("", { limit: 100 });
+        const toRemove = (files || [])
+          .map((f) => f.name)
+          .filter((name) => name && name !== ".emptyFolderPlaceholder" && name !== activeName);
+        if (toRemove.length > 0) {
+          await supabase.storage.from("popup-media").remove(toRemove);
         }
       } catch {
         // Best-effort cleanup
