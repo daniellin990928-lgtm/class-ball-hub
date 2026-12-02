@@ -717,12 +717,12 @@ export default function AdminConsole() {
       };
       reader.readAsDataURL(file);
     } else if (file.type.startsWith("video/")) {
-      if (file.size > 3.2 * 1024 * 1024) {
+      if (file.size > 2.5 * 1024 * 1024) {
         notify(
           "danger",
           isEn
-            ? "Video file exceeds 3.2MB. Please use a shorter video or paste a video URL."
-            : "影片超過 3.2MB，請改用較短影片或直接貼上影片網址（MP4）。"
+            ? "Video file exceeds 2.5MB. Please use a shorter video or paste an MP4 URL."
+            : "影片超過 2.5MB，請改用較短影片或直接貼上 MP4 影片網址。"
         );
         return;
       }

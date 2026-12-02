@@ -99,6 +99,7 @@ export default function StudentPortal() {
   const [popupDismissed, setPopupDismissed] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [videoEnded, setVideoEnded] = useState(false);
+  const [videoError, setVideoError] = useState(false);
 
   const fetchState = useCallback(async (lookupId?: string) => {
     try {
@@ -115,6 +116,7 @@ export default function StudentPortal() {
           pn.requireCompletion && pn.minReadSeconds > 0 ? pn.minReadSeconds : 0
         );
         setVideoEnded(false);
+        setVideoError(false);
       }
 
       if (lookupId) {
@@ -163,6 +165,38 @@ export default function StudentPortal() {
     }, 1000);
     return () => clearInterval(timer);
   }, [showPopupNotice, secondsLeft]);
+
+  const videoBlobUrl = useMemo(() => {
+    const mediaUrl = data?.settings.popupNotice?.mediaUrl || "";
+    const mediaType = data?.settings.popupNotice?.mediaType;
+    if (
+      typeof window === "undefined" ||
+      mediaType !== "video" ||
+      !mediaUrl.startsWith("data:")
+    ) {
+      return null;
+    }
+    try {
+      const [header, b64] = mediaUrl.split(",");
+      const mimeMatch = header.match(/data:([^;]+);base64/);
+      const mime = mimeMatch?.[1] || "video/mp4";
+      const binary = atob(b64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: mime });
+      return URL.createObjectURL(blob);
+    } catch {
+      return null;
+    }
+  }, [data?.settings.popupNotice?.mediaUrl, data?.settings.popupNotice?.mediaType]);
+
+  useEffect(() => {
+    return () => {
+      if (videoBlobUrl) URL.revokeObjectURL(videoBlobUrl);
+    };
+  }, [videoBlobUrl]);
 
   useEffect(() => {
     const init = async () => {
@@ -745,18 +779,32 @@ export default function StudentPortal() {
               )}
 
               {pn.mediaUrl && pn.mediaType === "video" && (
-                <video
-                  src={pn.mediaUrl}
-                  controls
-                  playsInline
-                  onEnded={() => setVideoEnded(true)}
-                  style={{
-                    width: "100%",
-                    maxHeight: 360,
-                    borderRadius: "var(--radius-md)",
-                    background: "#000",
-                  }}
-                />
+                <div>
+                  <video
+                    src={videoBlobUrl || pn.mediaUrl}
+                    controls
+                    playsInline
+                    preload="auto"
+                    onEnded={() => setVideoEnded(true)}
+                    onError={() => {
+                      setVideoError(true);
+                      setVideoEnded(true);
+                    }}
+                    style={{
+                      width: "100%",
+                      maxHeight: 360,
+                      borderRadius: "var(--radius-md)",
+                      background: "#000",
+                    }}
+                  />
+                  {videoError && (
+                    <p className="helper-text" style={{ color: "var(--danger)", marginTop: 6 }}>
+                      {lang === "en"
+                        ? "Video could not be played in this browser (close button unlocked)."
+                        : "影片無法在此瀏覽器播放（已自動解鎖關閉按鈕）。"}
+                    </p>
+                  )}
+                </div>
               )}
             </div>
           </div>
