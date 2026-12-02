@@ -952,14 +952,20 @@ export default function StudentPortal() {
                         onError={() => {
                           setVideoError(true);
                           setVideoEnded(true);
-                          void fetch("/api/error-log", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                              source: "StudentPortal:video",
-                              message: `Video failed to play in browser (${navigator.userAgent})`,
-                            }),
-                          });
+                          const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+                          const isBot =
+                            (typeof navigator !== "undefined" && navigator.webdriver) ||
+                            /HeadlessChrome|bot|crawler|spider/i.test(ua);
+                          if (!isBot) {
+                            void fetch("/api/error-log", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                source: "StudentPortal:video",
+                                message: `Video failed to play in browser (${ua})`,
+                              }),
+                            });
+                          }
                         }}
                         style={{
                           width: "100%",
