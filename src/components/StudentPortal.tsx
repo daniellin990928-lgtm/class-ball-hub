@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CalendarClock,
@@ -10,6 +10,8 @@ import {
   Settings,
   Trash2,
   AlertCircle,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import {
@@ -100,6 +102,8 @@ export default function StudentPortal() {
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [videoEnded, setVideoEnded] = useState(false);
   const [videoError, setVideoError] = useState(false);
+  const [videoMuted, setVideoMuted] = useState(false);
+  const popupVideoRef = useRef<HTMLVideoElement | null>(null);
 
   const fetchState = useCallback(async (lookupId?: string) => {
     try {
@@ -781,31 +785,71 @@ export default function StudentPortal() {
               {pn.mediaUrl && pn.mediaType === "video" && (
                 <div>
                   {!videoError ? (
-                    <video
-                      src={videoBlobUrl || pn.mediaUrl}
-                      controls
-                      playsInline
-                      preload="auto"
-                      onEnded={() => setVideoEnded(true)}
-                      onError={() => {
-                        setVideoError(true);
-                        setVideoEnded(true);
-                        void fetch("/api/error-log", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
-                            source: "StudentPortal:video",
-                            message: `Video failed to play in browser (${navigator.userAgent})`,
-                          }),
-                        });
-                      }}
-                      style={{
-                        width: "100%",
-                        maxHeight: 360,
-                        borderRadius: "var(--radius-md)",
-                        background: "#000",
-                      }}
-                    />
+                    <>
+                      <video
+                        ref={popupVideoRef}
+                        src={videoBlobUrl || pn.mediaUrl}
+                        controls
+                        playsInline
+                        muted={videoMuted}
+                        preload="auto"
+                        onEnded={() => setVideoEnded(true)}
+                        onError={() => {
+                          setVideoError(true);
+                          setVideoEnded(true);
+                          void fetch("/api/error-log", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              source: "StudentPortal:video",
+                              message: `Video failed to play in browser (${navigator.userAgent})`,
+                            }),
+                          });
+                        }}
+                        style={{
+                          width: "100%",
+                          maxHeight: 360,
+                          borderRadius: "var(--radius-md)",
+                          background: "#000",
+                        }}
+                      />
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          marginTop: 8,
+                          padding: "8px 12px",
+                          background: "var(--bg-muted, #f3f4f6)",
+                          borderRadius: "var(--radius-sm)",
+                        }}
+                      >
+                        <span style={{ fontSize: "0.85rem", fontWeight: 600 }}>
+                          {lang === "en" ? "Video Sound" : "影片聲音"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = !videoMuted;
+                            setVideoMuted(next);
+                            if (popupVideoRef.current) {
+                              popupVideoRef.current.muted = next;
+                            }
+                          }}
+                          className={`btn btn-sm ${videoMuted ? "btn-secondary" : "btn-primary"}`}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+                        >
+                          {videoMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                          {videoMuted
+                            ? lang === "en"
+                              ? "Muted (Tap to Unmute)"
+                              : "靜音中（點擊開啟）"
+                            : lang === "en"
+                              ? "Sound On (Tap to Mute)"
+                              : "聲音已開啟（點擊靜音）"}
+                        </button>
+                      </div>
+                    </>
                   ) : (
                     <div className="banner info" style={{ marginBottom: 0 }}>
                       <span>

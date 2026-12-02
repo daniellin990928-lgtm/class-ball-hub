@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Ban,
@@ -94,6 +95,7 @@ export default function AdminConsole({
   initialLang?: AdminLang;
   initialHasPasskeys?: boolean;
 }) {
+  const router = useRouter();
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
@@ -277,6 +279,13 @@ export default function AdminConsole({
     await fetch("/api/admin/auth", { method: "DELETE" });
     setAuthed(false);
     setData(null);
+  };
+
+  const handleBackToStudent = async () => {
+    await fetch("/api/admin/auth", { method: "DELETE" }).catch(() => {});
+    setAuthed(false);
+    setData(null);
+    router.push("/");
   };
 
   const handlePasskeyLogin = async () => {
@@ -705,8 +714,10 @@ export default function AdminConsole({
       }
 
       const candidates = [
+        "video/mp4;codecs=avc1,mp4a.40.2",
         "video/mp4",
-        "video/webm;codecs=vp8",
+        "video/webm;codecs=vp9,opus",
+        "video/webm;codecs=vp8,opus",
         "video/webm",
       ];
       const mimeType = candidates.find((m) => MediaRecorder.isTypeSupported(m));
@@ -716,13 +727,20 @@ export default function AdminConsole({
       }
 
       const video = document.createElement("video");
-      video.muted = true;
       video.playsInline = true;
       const objUrl = URL.createObjectURL(file);
       video.src = objUrl;
 
+      let audioCtx: AudioContext | null = null;
+      const cleanupAudio = () => {
+        if (audioCtx) {
+          audioCtx.close().catch(() => {});
+          audioCtx = null;
+        }
+      };
+
       video.onloadedmetadata = () => {
-        const maxW = 720;
+        const maxW = 960;
         const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
         const w = Math.max(2, Math.floor((video.videoWidth * scale) / 2) * 2);
         const h = Math.max(2, Math.floor((video.videoHeight * scale) / 2) * 2);
@@ -737,20 +755,50 @@ export default function AdminConsole({
           return;
         }
 
-        const stream = canvas.captureStream(24);
+        const videoStream = canvas.captureStream(24);
+        const combinedTracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
+
+        try {
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext })
+              .webkitAudioContext;
+          if (AudioCtx) {
+            audioCtx = new AudioCtx();
+            const source = audioCtx.createMediaElementSource(video);
+            const dest = audioCtx.createMediaStreamDestination();
+            source.connect(dest);
+            // Do NOT connect to audioCtx.destination so compression stays silent locally
+            const audioTracks = dest.stream.getAudioTracks();
+            if (audioTracks.length > 0) {
+              combinedTracks.push(...audioTracks);
+            }
+            video.muted = false;
+          } else {
+            video.muted = true;
+          }
+        } catch {
+          cleanupAudio();
+          video.muted = true;
+        }
+
+        const stream = new MediaStream(combinedTracks);
         const recorder = new MediaRecorder(stream, {
           mimeType,
-          videoBitsPerSecond: 1_500_000,
+          videoBitsPerSecond: 2_200_000,
+          audioBitsPerSecond: 128_000,
         });
         const chunks: BlobPart[] = [];
         recorder.ondataavailable = (ev) => {
           if (ev.data && ev.data.size > 0) chunks.push(ev.data);
         };
         recorder.onstop = () => {
+          cleanupAudio();
           URL.revokeObjectURL(objUrl);
           resolve(new Blob(chunks, { type: mimeType.split(";")[0] }));
         };
         recorder.onerror = () => {
+          cleanupAudio();
           URL.revokeObjectURL(objUrl);
           reject(new Error("Recording error"));
         };
@@ -769,17 +817,23 @@ export default function AdminConsole({
           if (recorder.state !== "inactive") recorder.stop();
         };
 
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume().catch(() => {});
+        }
+
         recorder.start(250);
         video.play().then(() => {
           requestAnimationFrame(drawFrame);
         }).catch((err) => {
           if (recorder.state !== "inactive") recorder.stop();
+          cleanupAudio();
           URL.revokeObjectURL(objUrl);
           reject(err);
         });
       };
 
       video.onerror = () => {
+        cleanupAudio();
         URL.revokeObjectURL(objUrl);
         reject(new Error("Failed to load video"));
       };
@@ -1164,10 +1218,14 @@ export default function AdminConsole({
             >
               <Globe size={14} /> {t.langToggle}
             </button>
-            <Link href="/" className="btn btn-secondary btn-sm">
+            <button
+              type="button"
+              onClick={handleBackToStudent}
+              className="btn btn-secondary btn-sm"
+            >
               <ArrowLeft size={15} />
               {t.frontendBtn}
-            </Link>
+            </button>
             <button
               type="button"
               onClick={handleLogout}
