@@ -55,6 +55,31 @@ interface PublicState {
 const DAY_NAMES_ZH = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"];
 const DAY_NAMES_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+function renderTextWithLinks(text: string) {
+  const parts = text.split(/(https?:\/\/[^\s]+)/g);
+  return parts.map((part, idx) => {
+    if (/^https?:\/\/[^\s]+$/.test(part)) {
+      return (
+        <a
+          key={idx}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            color: "var(--primary)",
+            textDecoration: "underline",
+            fontWeight: 600,
+            wordBreak: "break-all",
+          }}
+        >
+          {part}
+        </a>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
 export default function StudentPortal() {
   const [data, setData] = useState<PublicState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -699,7 +724,7 @@ export default function StudentPortal() {
                     color: "var(--text)",
                   }}
                 >
-                  {pn.message}
+                  {renderTextWithLinks(pn.message)}
                 </div>
               )}
 
