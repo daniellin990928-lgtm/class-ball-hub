@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -133,6 +133,8 @@ export default function AdminConsole() {
   const [lang, setLang] = useState<AdminLang>("zh");
   const [hasPasskeys, setHasPasskeys] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const [showFallbackPassword, setShowFallbackPassword] = useState(false);
+  const autoPasskeyTriggered = useRef(false);
   const [deviceNameInput, setDeviceNameInput] = useState("我的裝置 (iPhone/Mac)");
   const [passkeyMsg, setPasskeyMsg] = useState<{
     type: "success" | "danger" | "info";
@@ -172,7 +174,7 @@ export default function AdminConsole() {
     const res = await fetch("/api/admin/data", { cache: "no-store" });
     if (res.status === 401) {
       setAuthed(false);
-      return;
+      return false;
     }
     const json: AdminData = await res.json();
     setAuthed(true);
@@ -186,22 +188,51 @@ export default function AdminConsole() {
     if (json.todayEvents.length > 0 && !popupDismissed) {
       setShowTodayPopup(true);
     }
+    return true;
   }, [popupDismissed, schedDate]);
 
   useEffect(() => {
     let active = true;
     const init = async () => {
-      if (active) {
-        await loadAdminData();
-        const pkRes = await fetch("/api/admin/passkey/login", { cache: "no-store" });
-        if (pkRes.ok) {
-          const pkJson = await pkRes.json();
-          if (active) {
-            setHasPasskeys(Boolean(pkJson.hasPasskeys));
-            if (pkJson.siteLang === "en" || pkJson.siteLang === "zh") {
-              setLang(pkJson.siteLang);
-            }
+      if (!active) return;
+      const isLoggedIn = await loadAdminData();
+      const pkRes = await fetch("/api/admin/passkey/login", { cache: "no-store" });
+      if (!pkRes.ok || !active) return;
+      const pkJson = await pkRes.json();
+      if (!active) return;
+
+      const bound = Boolean(pkJson.hasPasskeys);
+      setHasPasskeys(bound);
+      if (pkJson.siteLang === "en" || pkJson.siteLang === "zh") {
+        setLang(pkJson.siteLang);
+      }
+
+      if (
+        !isLoggedIn &&
+        bound &&
+        pkJson.options &&
+        !autoPasskeyTriggered.current &&
+        typeof window !== "undefined" &&
+        window.PublicKeyCredential
+      ) {
+        autoPasskeyTriggered.current = true;
+        setPasskeyLoading(true);
+        try {
+          const assertion = await startAuthentication({
+            optionsJSON: pkJson.options,
+          });
+          const verifyRes = await fetch("/api/admin/passkey/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ response: assertion }),
+          });
+          if (verifyRes.ok && active) {
+            await loadAdminData();
           }
+        } catch {
+          // User cancelled or dismissed auto-prompt; they can click retry or use backup password
+        } finally {
+          if (active) setPasskeyLoading(false);
         }
       }
     };
@@ -763,6 +794,7 @@ export default function AdminConsole() {
 
   // Login Gate
   if (!authed) {
+    const showPasswordForm = !hasPasskeys || showFallbackPassword;
     return (
       <div className="page-shell">
         <div className="container" style={{ maxWidth: 420, paddingTop: 64 }}>
@@ -772,11 +804,15 @@ export default function AdminConsole() {
                 className="brand-icon"
                 style={{ margin: "0 auto 12px", width: 48, height: 48 }}
               >
-                <Lock size={22} />
+                {hasPasskeys ? <KeyRound size={22} /> : <Lock size={22} />}
               </div>
               <h1 style={{ fontSize: 20, fontWeight: 800 }}>{t.adminTitle}</h1>
               <p className="helper-text" style={{ marginTop: 4 }}>
-                {t.passwordHint}
+                {hasPasskeys && !showFallbackPassword
+                  ? lang === "en"
+                    ? "Verify with your Passkey to continue"
+                    : "請使用已綁定的密碼金鑰驗證登入"
+                  : t.passwordHint}
               </p>
             </div>
 
@@ -786,43 +822,68 @@ export default function AdminConsole() {
               </div>
             )}
 
-            <form onSubmit={handleLogin} className="field" style={{ gap: 12 }}>
-              <input
-                type="password"
-                className="input"
-                placeholder={t.passwordPlaceholder}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoFocus
-                required
-              />
-              <button type="submit" className="btn btn-primary btn-lg">
-                {t.loginBtn}
-              </button>
-            </form>
+            {hasPasskeys && (
+              <div className="field" style={{ gap: 8, marginBottom: showPasswordForm ? 12 : 0 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-lg"
+                  onClick={handlePasskeyLogin}
+                  disabled={passkeyLoading}
+                  style={{ width: "100%" }}
+                >
+                  <KeyRound size={17} />
+                  {passkeyLoading
+                    ? lang === "en"
+                      ? "Verifying..."
+                      : "驗證中..."
+                    : t.passkeyLoginBtn}
+                </button>
+              </div>
+            )}
+
+            {showPasswordForm && (
+              <form onSubmit={handleLogin} className="field" style={{ gap: 12 }}>
+                <input
+                  type="password"
+                  className="input"
+                  placeholder={t.passwordPlaceholder}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoFocus={!hasPasskeys}
+                  required
+                />
+                <button type="submit" className="btn btn-primary btn-lg">
+                  {t.loginBtn}
+                </button>
+              </form>
+            )}
 
             <div className="divider" />
 
-            <div className="field" style={{ gap: 8 }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-lg"
-                onClick={handlePasskeyLogin}
-                disabled={passkeyLoading || !hasPasskeys}
-                style={{ width: "100%" }}
-              >
-                <KeyRound size={17} />
-                {passkeyLoading ? "..." : t.passkeyLoginBtn}
-              </button>
-              {!hasPasskeys && (
-                <p className="helper-text" style={{ textAlign: "center" }}>
-                  {t.passkeyNotBound}
-                </p>
+            <div className="field" style={{ gap: 6, alignItems: "center" }}>
+              {hasPasskeys && !showFallbackPassword && (
+                <button
+                  type="button"
+                  onClick={() => setShowFallbackPassword(true)}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    color: "var(--text-muted)",
+                    fontSize: 12,
+                    cursor: "pointer",
+                    textDecoration: "underline",
+                    padding: "4px 6px",
+                  }}
+                >
+                  {lang === "en"
+                    ? "Forgot / Passkey unavailable? Use backup password"
+                    : "忘記密碼或金鑰失效？改用備用密碼登入"}
+                </button>
               )}
               <Link
                 href="/"
                 className="btn btn-ghost"
-                style={{ justifyContent: "center", marginTop: 4 }}
+                style={{ justifyContent: "center", width: "100%" }}
               >
                 <ArrowLeft size={16} />
                 {t.backToStudent}
