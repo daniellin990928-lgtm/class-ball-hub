@@ -723,14 +723,12 @@ export default function AdminConsole({
 
       const candidates = includeAudio
         ? [
-            "video/mp4;codecs=avc1,mp4a.40.2",
             "video/mp4",
             "video/webm;codecs=vp9,opus",
             "video/webm;codecs=vp8,opus",
             "video/webm",
           ]
         : [
-            "video/mp4;codecs=avc1",
             "video/mp4",
             "video/webm;codecs=vp9",
             "video/webm;codecs=vp8",
@@ -749,11 +747,26 @@ export default function AdminConsole({
       video.src = objUrl;
 
       let audioCtx: AudioContext | null = prewarmAudioCtx;
-      const cleanupAudio = () => {
+      let stopFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+      let settled = false;
+
+      const cleanupAll = (tracks?: MediaStreamTrack[]) => {
+        if (stopFallbackTimer) {
+          clearTimeout(stopFallbackTimer);
+          stopFallbackTimer = null;
+        }
+        if (tracks) {
+          tracks.forEach((t) => {
+            try {
+              t.stop();
+            } catch {}
+          });
+        }
         if (audioCtx) {
           audioCtx.close().catch(() => {});
           audioCtx = null;
         }
+        URL.revokeObjectURL(objUrl);
       };
 
       video.onloadedmetadata = () => {
@@ -767,8 +780,7 @@ export default function AdminConsole({
         canvas.height = h;
         const ctx = canvas.getContext("2d");
         if (!ctx || !canvas.captureStream) {
-          cleanupAudio();
-          URL.revokeObjectURL(objUrl);
+          cleanupAll();
           reject(new Error("Canvas captureStream unsupported"));
           return;
         }
@@ -799,11 +811,17 @@ export default function AdminConsole({
               video.muted = true;
             }
           } catch {
-            cleanupAudio();
+            if (audioCtx) {
+              audioCtx.close().catch(() => {});
+              audioCtx = null;
+            }
             video.muted = true;
           }
         } else {
-          cleanupAudio();
+          if (audioCtx) {
+            audioCtx.close().catch(() => {});
+            audioCtx = null;
+          }
           video.muted = true;
         }
 
@@ -814,12 +832,11 @@ export default function AdminConsole({
           ...(includeAudio ? { audioBitsPerSecond: 128_000 } : {}),
         });
         const chunks: BlobPart[] = [];
-        recorder.ondataavailable = (ev) => {
-          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
-        };
-        recorder.onstop = () => {
-          cleanupAudio();
-          URL.revokeObjectURL(objUrl);
+
+        const finishSuccess = () => {
+          if (settled) return;
+          settled = true;
+          cleanupAll(combinedTracks);
           const outBlob = new Blob(chunks, { type: mimeType.split(";")[0] });
           if (outBlob.size === 0) {
             reject(new Error("Empty compressed video"));
@@ -827,14 +844,22 @@ export default function AdminConsole({
             resolve(outBlob);
           }
         };
-        recorder.onerror = () => {
-          cleanupAudio();
-          URL.revokeObjectURL(objUrl);
-          reject(new Error("Recording error"));
+
+        const finishError = (err: Error) => {
+          if (settled) return;
+          settled = true;
+          cleanupAll(combinedTracks);
+          reject(err);
         };
 
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+        };
+        recorder.onstop = finishSuccess;
+        recorder.onerror = () => finishError(new Error("Recording error"));
+
         const drawFrame = () => {
-          if (video.paused || video.ended) return;
+          if (settled || video.paused || video.ended) return;
           ctx.drawImage(video, 0, 0, w, h);
           if (video.duration > 0) {
             onProgress(Math.min(99, Math.round((video.currentTime / video.duration) * 100)));
@@ -844,7 +869,18 @@ export default function AdminConsole({
 
         video.onended = () => {
           onProgress(100);
-          if (recorder.state !== "inactive") recorder.stop();
+          try {
+            if (recorder.state === "recording") {
+              try {
+                recorder.requestData();
+              } catch {}
+              recorder.stop();
+            }
+          } catch {}
+          // iOS Safari WebKit sometimes never fires recorder.onstop; force-finish after 1.5s
+          stopFallbackTimer = setTimeout(() => {
+            finishSuccess();
+          }, 1500);
         };
 
         if (audioCtx && audioCtx.state === "suspended") {
@@ -861,23 +897,24 @@ export default function AdminConsole({
             video.play().then(() => {
               requestAnimationFrame(drawFrame);
             }).catch((err2) => {
-              if (recorder.state !== "inactive") recorder.stop();
-              cleanupAudio();
-              URL.revokeObjectURL(objUrl);
-              reject(err2);
+              try {
+                if (recorder.state !== "inactive") recorder.stop();
+              } catch {}
+              finishError(err2 instanceof Error ? err2 : new Error("Video playback failed"));
             });
           } else {
-            if (recorder.state !== "inactive") recorder.stop();
-            cleanupAudio();
-            URL.revokeObjectURL(objUrl);
-            reject(new Error("Video playback failed"));
+            try {
+              if (recorder.state !== "inactive") recorder.stop();
+            } catch {}
+            finishError(new Error("Video playback failed"));
           }
         });
       };
 
       video.onerror = () => {
-        cleanupAudio();
-        URL.revokeObjectURL(objUrl);
+        if (settled) return;
+        settled = true;
+        cleanupAll();
         reject(new Error("Failed to load video"));
       };
     });
