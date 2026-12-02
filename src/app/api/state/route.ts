@@ -56,6 +56,8 @@ export async function GET(req: NextRequest) {
     });
   } catch (err) {
     console.error("GET /api/state error:", err);
+    const { appendErrorLog } = await import("@/lib/db");
+    await appendErrorLog("GET /api/state", err);
     return NextResponse.json({ error: "無法讀取系統資料" }, { status: 500 });
   }
 }

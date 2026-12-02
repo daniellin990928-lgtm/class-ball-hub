@@ -56,6 +56,7 @@ function createInitialState(): DatabaseState {
     scheduledEvents: [],
     archives: [],
     passkeys: [],
+    errorLogs: [],
     settings: DEFAULT_SETTINGS,
   };
 }
@@ -150,6 +151,7 @@ export async function readDb(): Promise<DatabaseState> {
         scheduledEvents: state.scheduledEvents ?? [],
         archives: state.archives ?? [],
         passkeys: state.passkeys ?? [],
+        errorLogs: state.errorLogs ?? [],
         settings: { ...DEFAULT_SETTINGS, ...(state.settings ?? {}) },
       };
     }
@@ -170,6 +172,7 @@ export async function readDb(): Promise<DatabaseState> {
       scheduledEvents: parsed.scheduledEvents ?? [],
       archives: parsed.archives ?? [],
       passkeys: parsed.passkeys ?? [],
+      errorLogs: parsed.errorLogs ?? [],
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
     };
   } catch {
@@ -193,6 +196,32 @@ export async function writeDb(state: DatabaseState): Promise<void> {
 
   await fs.mkdir(DATA_DIR, { recursive: true });
   await fs.writeFile(DATA_FILE, JSON.stringify(state, null, 2), "utf-8");
+}
+
+export async function appendErrorLog(
+  source: string,
+  err: unknown
+): Promise<void> {
+  try {
+    const db = await readDb();
+    const message =
+      err instanceof Error ? err.message : String(err || "Unknown error");
+    const stack = err instanceof Error ? err.stack : undefined;
+    db.errorLogs = [
+      {
+        id: `err_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: new Date().toISOString(),
+        source,
+        message,
+        stack,
+        acknowledged: false,
+      },
+      ...(db.errorLogs || []),
+    ].slice(0, 50);
+    await writeDb(db);
+  } catch {
+    // Never throw from error logger
+  }
 }
 
 export function computeSummary(registrations: DatabaseState["registrations"]): Record<string, number> {

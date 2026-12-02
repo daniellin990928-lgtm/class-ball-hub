@@ -28,6 +28,7 @@ export async function GET() {
       deviceName: pk.deviceName,
       createdAt: pk.createdAt,
     })),
+    unacknowledgedErrors: (db.errorLogs || []).filter((e) => !e.acknowledged),
     summary,
     todayDate: dateStr,
     todayEvents,

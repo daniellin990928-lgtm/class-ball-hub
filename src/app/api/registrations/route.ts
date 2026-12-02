@@ -141,6 +141,8 @@ export async function POST(req: NextRequest) {
     });
   } catch (err) {
     console.error("POST /api/registrations error:", err);
+    const { appendErrorLog } = await import("@/lib/db");
+    await appendErrorLog("POST /api/registrations", err);
     return NextResponse.json({ error: "登記失敗，請稍後再試" }, { status: 500 });
   }
 }

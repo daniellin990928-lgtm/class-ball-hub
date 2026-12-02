@@ -41,6 +41,7 @@ import {
   AppSettings,
   BallType,
   BorrowArchive,
+  ErrorLogEntry,
   Registration,
   RegistrationStatus,
   ScheduledEvent,
@@ -52,6 +53,7 @@ interface AdminData {
   scheduledEvents: ScheduledEvent[];
   archives: BorrowArchive[];
   passkeys: Array<{ id: string; deviceName: string; createdAt: string }>;
+  unacknowledgedErrors: ErrorLogEntry[];
   settings: AppSettings;
   summary: Record<string, number>;
   todayDate: string;
@@ -87,8 +89,10 @@ const SPORTS_EMOJIS = [
 
 export default function AdminConsole({
   initialLang = "zh",
+  initialHasPasskeys = false,
 }: {
   initialLang?: AdminLang;
+  initialHasPasskeys?: boolean;
 }) {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [password, setPassword] = useState("");
@@ -106,6 +110,8 @@ export default function AdminConsole({
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [showTodayPopup, setShowTodayPopup] = useState(false);
   const [popupDismissed, setPopupDismissed] = useState(false);
+  const [showErrorPopup, setShowErrorPopup] = useState(false);
+  const [errorDismissed, setErrorDismissed] = useState(false);
 
   // New schedule form
   const [schedTitle, setSchedTitle] = useState("");
@@ -135,7 +141,7 @@ export default function AdminConsole({
 
   // Language & Passkey
   const [lang, setLang] = useState<AdminLang>(initialLang);
-  const [hasPasskeys, setHasPasskeys] = useState(false);
+  const [hasPasskeys, setHasPasskeys] = useState(initialHasPasskeys);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [showFallbackPassword, setShowFallbackPassword] = useState(false);
   const autoPasskeyTriggered = useRef(false);
@@ -194,8 +200,11 @@ export default function AdminConsole({
     if (json.todayEvents.length > 0 && !popupDismissed) {
       setShowTodayPopup(true);
     }
+    if ((json.unacknowledgedErrors || []).length > 0 && !errorDismissed) {
+      setShowErrorPopup(true);
+    }
     return true;
-  }, [popupDismissed, schedDate]);
+  }, [errorDismissed, popupDismissed, schedDate]);
 
   useEffect(() => {
     let active = true;
@@ -2900,6 +2909,73 @@ export default function AdminConsole({
                 }}
               >
                 <Check size={16} /> {t.markAllHandledBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Unacknowledged Error Log Alert Modal */}
+      {showErrorPopup && (data.unacknowledgedErrors || []).length > 0 && (
+        <div className="modal-backdrop">
+          <div className="modal-box">
+            <h3 className="modal-title">
+              ⚠️{" "}
+              {lang === "en"
+                ? `System Error Detected (${data.unacknowledgedErrors.length})`
+                : `系統偵測到 ${data.unacknowledgedErrors.length} 筆錯誤紀錄`}
+            </h3>
+            <p className="modal-desc">
+              {lang === "en"
+                ? "Errors occurred at the following times:"
+                : "以下時間點曾發生系統或操作錯誤："}
+            </p>
+            <div
+              className="code-box"
+              style={{ marginBottom: 14, maxHeight: 160, overflowY: "auto" }}
+            >
+              {data.unacknowledgedErrors.map((err) => (
+                <div key={err.id}>
+                  •{" "}
+                  {new Date(err.timestamp).toLocaleString(
+                    lang === "en" ? "en-US" : "zh-TW",
+                    { timeZone: "Asia/Taipei" }
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="modal-actions" style={{ flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  const fullLog = JSON.stringify(
+                    data.unacknowledgedErrors,
+                    null,
+                    2
+                  );
+                  navigator.clipboard.writeText(fullLog);
+                  notify(
+                    "success",
+                    lang === "en"
+                      ? "Copied full error log to clipboard!"
+                      : "已一鍵複製完整錯誤訊息！"
+                  );
+                }}
+              >
+                <Copy size={15} />{" "}
+                {lang === "en" ? "Copy Error Log" : "一鍵複製錯誤訊息"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={async () => {
+                  await fetch("/api/admin/errors/ack", { method: "POST" });
+                  setShowErrorPopup(false);
+                  setErrorDismissed(true);
+                  await loadAdminData();
+                }}
+              >
+                {lang === "en" ? "Acknowledge" : "我知道了（清除提醒）"}
               </button>
             </div>
           </div>

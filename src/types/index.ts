@@ -86,11 +86,21 @@ export interface PasskeyCredential {
   createdAt: string;
 }
 
+export interface ErrorLogEntry {
+  id: string;
+  timestamp: string;
+  source: string;
+  message: string;
+  stack?: string;
+  acknowledged: boolean;
+}
+
 export interface DatabaseState {
   ballTypes: BallType[];
   registrations: Registration[];
   scheduledEvents: ScheduledEvent[];
   archives: BorrowArchive[];
   passkeys: PasskeyCredential[];
+  errorLogs: ErrorLogEntry[];
   settings: AppSettings;
 }

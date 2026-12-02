@@ -790,6 +790,14 @@ export default function StudentPortal() {
                       onError={() => {
                         setVideoError(true);
                         setVideoEnded(true);
+                        void fetch("/api/error-log", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            source: "StudentPortal:video",
+                            message: `Video failed to play in browser (${navigator.userAgent})`,
+                          }),
+                        });
                       }}
                       style={{
                         width: "100%",
