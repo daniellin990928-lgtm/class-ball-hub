@@ -155,7 +155,12 @@ export default function StudentPortal() {
     [items]
   );
 
+  const popupBlocking = Boolean(
+    data?.settings.popupNotice?.enabled && !popupDismissed
+  );
+
   const handleQtyChange = (ball: BallType, delta: number) => {
+    if (popupBlocking) return;
     setItems((prev) => {
       const curr = prev[ball.id] || 0;
       const next = Math.max(0, Math.min(ball.maxPerStudent, curr + delta));
@@ -164,6 +169,7 @@ export default function StudentPortal() {
   };
 
   const handleLookup = () => {
+    if (popupBlocking) return;
     const isEn = data?.settings.siteLang === "en";
     const clean = studentId.trim().toUpperCase();
     if (!clean) {
@@ -180,6 +186,7 @@ export default function StudentPortal() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (popupBlocking) return;
     const isEn = data?.settings.siteLang === "en";
     const cleanId = studentId.trim().toUpperCase();
     if (!cleanId) {
@@ -247,6 +254,7 @@ export default function StudentPortal() {
   };
 
   const handleCancelRegistration = async () => {
+    if (popupBlocking) return;
     const isEn = data?.settings.siteLang === "en";
     const cleanId = studentId.trim().toUpperCase();
     if (!cleanId) return;
@@ -382,7 +390,28 @@ export default function StudentPortal() {
           </div>
         )}
 
+        {popupBlocking && (
+          <div className="banner danger">
+            <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              {lang === "en"
+                ? "🔒 Please finish reading the popup notice and click ✕ to unlock the form. (If you hid the popup, please refresh the page.)"
+                : "🔒 請先看完通知視窗並按右上角「✕」關閉後才可操作（若已使用隱藏干擾項目跳過，請重新整理頁面）。"}
+            </div>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit}>
+          <fieldset
+            disabled={popupBlocking}
+            style={{
+              border: "none",
+              padding: 0,
+              margin: 0,
+              pointerEvents: popupBlocking ? "none" : "auto",
+              opacity: popupBlocking ? 0.45 : 1,
+            }}
+          >
           <section className="card">
             <div className="card-header">
               <h1 className="card-title">{st.step1Title}</h1>
@@ -593,6 +622,7 @@ export default function StudentPortal() {
               )}
             </div>
           </section>
+          </fieldset>
         </form>
       </main>
 
