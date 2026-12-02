@@ -85,7 +85,11 @@ const SPORTS_EMOJIS = [
   { emoji: "🏃", label: "田徑 / 接力棒" },
 ];
 
-export default function AdminConsole() {
+export default function AdminConsole({
+  initialLang = "zh",
+}: {
+  initialLang?: AdminLang;
+}) {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
@@ -130,7 +134,7 @@ export default function AdminConsole() {
   const [banInput, setBanInput] = useState("");
 
   // Language & Passkey
-  const [lang, setLang] = useState<AdminLang>("zh");
+  const [lang, setLang] = useState<AdminLang>(initialLang);
   const [hasPasskeys, setHasPasskeys] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [showFallbackPassword, setShowFallbackPassword] = useState(false);
@@ -1782,18 +1786,38 @@ export default function AdminConsole() {
                 <span className="status-badge open">{t.recommendedBadge}</span>
               </div>
               <p className="helper-text" style={{ marginBottom: 12 }}>
-                直接用 iPhone 內建「捷徑」App 的「自動化」功能，每週固定時間自動抓取最新借球公告與連結，傳送到班級 LINE 群組！
+                {t.shortcutCardDesc}
               </p>
 
               <div className="banner success" style={{ marginBottom: 14 }}>
                 <div style={{ fontSize: 13, width: "100%" }}>
-                  <strong>🍎 iPhone 捷徑設定步驟（只需 1 分鐘）：</strong>
+                  <strong>
+                    {lang === "en"
+                      ? "🍎 iPhone Shortcuts Setup (1 minute):"
+                      : "🍎 iPhone 捷徑設定步驟（只需 1 分鐘）："}
+                  </strong>
                   <ol style={{ paddingLeft: 18, marginTop: 6, lineHeight: 1.75 }}>
                     <li>
-                      打開 iPhone <strong>「捷徑」App →「自動化」→ 右上角「+」→「特定時間」</strong>，選擇每週固定星期與時間（例如每週一 12:00），並選「立即執行」。
+                      {lang === "en" ? (
+                        <>
+                          Open <strong>Shortcuts App → Automation → + → Time of Day</strong>, pick your weekly schedule (e.g. Mon 12:00), and select Run Immediately.
+                        </>
+                      ) : (
+                        <>
+                          打開 iPhone <strong>「捷徑」App →「自動化」→ 右上角「+」→「特定時間」</strong>，選擇每週固定星期與時間（例如每週一 12:00），並選「立即執行」。
+                        </>
+                      )}
                     </li>
                     <li>
-                      加入動作 <strong>「取得 URL 內容」</strong>，貼上這個專屬文字網址（會自動帶入截止時間與當日考試排程）：
+                      {lang === "en" ? (
+                        <>
+                          Add action <strong>Get Contents of URL</strong> with this endpoint:
+                        </>
+                      ) : (
+                        <>
+                          加入動作 <strong>「取得 URL 內容」</strong>，貼上這個專屬文字網址（會自動帶入截止時間與當日考試排程）：
+                        </>
+                      )}
                       <div
                         className="code-box"
                         style={{
@@ -1818,15 +1842,28 @@ export default function AdminConsole() {
                                 ? `${window.location.origin}/api/shortcut-text`
                                 : "/api/shortcut-text";
                             navigator.clipboard.writeText(url);
-                            notify("success", "已複製 iPhone 捷徑專用網址！");
+                            notify(
+                              "success",
+                              lang === "en"
+                                ? "Copied iPhone Shortcut URL!"
+                                : "已複製 iPhone 捷徑專用網址！"
+                            );
                           }}
                         >
-                          <Copy size={14} /> 複製
+                          <Copy size={14} /> {t.copyBtn}
                         </button>
                       </div>
                     </li>
                     <li>
-                      再加入動作 <strong>「傳送訊息」（LINE）</strong>，收件人選「班級群組」，訊息內容放入上一步的「URL 內容」即可！
+                      {lang === "en" ? (
+                        <>
+                          Add action <strong>Send Message (LINE)</strong>, select your class group, and pass the URL contents as the message!
+                        </>
+                      ) : (
+                        <>
+                          再加入動作 <strong>「傳送訊息」（LINE）</strong>，收件人選「班級群組」，訊息內容放入上一步的「URL 內容」即可！
+                        </>
+                      )}
                     </li>
                   </ol>
                 </div>
@@ -1838,7 +1875,7 @@ export default function AdminConsole() {
                   className="btn btn-secondary"
                   onClick={copyAnnouncementText}
                 >
-                  <Copy size={16} /> 一鍵複製目前群組公告文案
+                  <Copy size={16} /> {t.copyAnnouncementBtn}
                 </button>
               </div>
 
@@ -1846,11 +1883,11 @@ export default function AdminConsole() {
 
               <form onSubmit={handleSaveSettings}>
                 <h2 className="card-title" style={{ fontSize: 15, marginBottom: 10 }}>
-                  ✏️ 編輯 API 發布內容與連結（控制 /api/shortcut-text 輸出）
+                  {t.editPublishTitle}
                 </h2>
                 <div className="field" style={{ marginBottom: 12 }}>
                   <label htmlFor="shortcutTemplate">
-                    發布訊息內容（可用 <code>{"{deadline}"}</code> 自動帶入截止時間）
+                    {t.publishTemplateLabel}
                   </label>
                   <textarea
                     id="shortcutTemplate"
@@ -1867,13 +1904,11 @@ export default function AdminConsole() {
                 </div>
 
                 <div className="field" style={{ marginBottom: 12 }}>
-                  <label htmlFor="shortcutSiteUrl">
-                    登記網站網址（會附在訊息最下方；留空則自動用目前網址）
-                  </label>
+                  <label htmlFor="shortcutSiteUrl">{t.publishUrlLabel}</label>
                   <input
                     id="shortcutSiteUrl"
                     className="input"
-                    placeholder="例如：https://class-ball-hub.vercel.app"
+                    placeholder="https://class-ball-hub.vercel.app"
                     value={settingsDraft.siteUrl}
                     onChange={(e) =>
                       setSettingsDraft({
@@ -1885,7 +1920,7 @@ export default function AdminConsole() {
                 </div>
 
                 <div className="field" style={{ marginBottom: 14 }}>
-                  <label>即時預覽（/api/shortcut-text 實際輸出結果）</label>
+                  <label>{t.publishPreviewLabel}</label>
                   <pre
                     className="code-box"
                     style={{
@@ -1909,20 +1944,24 @@ export default function AdminConsole() {
                 </div>
 
                 <button type="submit" className="btn btn-primary">
-                  <Check size={16} /> 儲存發布內容與連結
+                  <Check size={16} /> {t.savePublishBtn}
                 </button>
               </form>
             </section>
 
             <section className="card">
               <div className="card-header">
-                <h2 className="card-title">🤖 進階：LINE 官方帳號 Bot 推播（選用）</h2>
+                <h2 className="card-title">{t.lineBotTitle}</h2>
                 <span
                   className={`status-badge ${data.lineEnvConfigured ? "open" : "pending"}`}
                 >
                   {data.lineEnvConfigured
-                    ? "Bot Token 已設定"
-                    : "尚未設定 LINE 環境變數"}
+                    ? lang === "en"
+                      ? "Bot Token Configured"
+                      : "Bot Token 已設定"
+                    : lang === "en"
+                      ? "LINE Env Not Set"
+                      : "尚未設定 LINE 環境變數"}
                 </span>
               </div>
 
@@ -1934,35 +1973,52 @@ export default function AdminConsole() {
                   disabled={pushingLine}
                 >
                   <Send size={16} />
-                  {pushingLine ? "發送中..." : "立即發送到 LINE 群組"}
+                  {pushingLine
+                    ? lang === "en"
+                      ? "Sending..."
+                      : "發送中..."
+                    : lang === "en"
+                      ? "Push to LINE Group Now"
+                      : "立即發送到 LINE 群組"}
                 </button>
                 <button
                   type="button"
                   className="btn btn-secondary"
                   onClick={copyAnnouncementText}
                 >
-                  <Copy size={16} /> 一鍵複製群組公告文案
+                  <Copy size={16} /> {t.copyAnnouncementBtn}
                 </button>
               </div>
 
               <div className="banner info" style={{ marginBottom: 16 }}>
                 <div style={{ fontSize: 13 }}>
-                  <strong>📌 LINE Bot 串接步驟（只需設定一次）：</strong>
+                  <strong>
+                    {lang === "en"
+                      ? "📌 LINE Bot Setup (One-time):"
+                      : "📌 LINE Bot 串接步驟（只需設定一次）："}
+                  </strong>
                   <ol style={{ paddingLeft: 18, marginTop: 6, lineHeight: 1.7 }}>
                     <li>
-                      至 LINE Developers 建立一個 Messaging API Channel，取得{" "}
-                      <code>Channel Access Token</code> 與 <code>Channel Secret</code>，填入部署環境變數{" "}
-                      <code>LINE_CHANNEL_ACCESS_TOKEN</code>、<code>LINE_CHANNEL_SECRET</code>。
+                      {lang === "en" ? (
+                        <>
+                          Create a Messaging API Channel in LINE Developers and set <code>LINE_CHANNEL_ACCESS_TOKEN</code> & <code>LINE_CHANNEL_SECRET</code> in your deployment environment variables.
+                        </>
+                      ) : (
+                        <>
+                          至 LINE Developers 建立一個 Messaging API Channel，取得 <code>Channel Access Token</code> 與 <code>Channel Secret</code>，填入部署環境變數 <code>LINE_CHANNEL_ACCESS_TOKEN</code>、<code>LINE_CHANNEL_SECRET</code>。
+                        </>
+                      )}
                     </li>
                     <li>
-                      在 LINE Developers 後台將 Webhook URL 設為：
+                      {lang === "en" ? "Set Webhook URL to:" : "在 LINE Developers 後台將 Webhook URL 設為："}
                       <div className="code-box" style={{ marginTop: 4 }}>
                         {webhookUrl}
                       </div>
                     </li>
                     <li>
-                      將您的 LINE 官方帳號 Bot 邀請進「班級群組」（或在群組裡輸入{" "}
-                      <code>!綁定群組</code>），系統會自動抓到群組 ID 並填入下方欄位！
+                      {lang === "en"
+                        ? "Invite the Bot to your LINE group (or type !bind) to auto-capture the Group ID."
+                        : "將您的 LINE 官方帳號 Bot 邀請進「班級群組」（或在群組裡輸入 !綁定群組），系統會自動抓到群組 ID 並填入下方欄位！"}
                     </li>
                   </ol>
                 </div>
@@ -1971,7 +2027,9 @@ export default function AdminConsole() {
               <form onSubmit={handleSaveSettings}>
                 <div className="field-grid">
                   <div className="field">
-                    <label htmlFor="className">網站 / 班級標題</label>
+                    <label htmlFor="className">
+                      {lang === "en" ? "Site / Class Title" : "網站 / 班級標題"}
+                    </label>
                     <input
                       id="className"
                       className="input"
@@ -1985,11 +2043,13 @@ export default function AdminConsole() {
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="lineGroupId">已綁定 LINE 群組 ID</label>
+                    <label htmlFor="lineGroupId">
+                      {lang === "en" ? "Bound LINE Group ID" : "已綁定 LINE 群組 ID"}
+                    </label>
                     <input
                       id="lineGroupId"
                       className="input"
-                      placeholder="加入群組後自動填入，或手動貼上 C..."
+                      placeholder="C..."
                       value={settingsDraft.lineGroupId}
                       onChange={(e) =>
                         setSettingsDraft({
@@ -2000,7 +2060,9 @@ export default function AdminConsole() {
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="lineNotifyDay">每週固定推播日</label>
+                    <label htmlFor="lineNotifyDay">
+                      {lang === "en" ? "Weekly Reminder Day" : "每週固定推播日"}
+                    </label>
                     <select
                       id="lineNotifyDay"
                       className="select"
@@ -2012,15 +2074,20 @@ export default function AdminConsole() {
                         })
                       }
                     >
-                      {DAY_NAMES.map((d, i) => (
+                      {(lang === "en"
+                        ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+                        : DAY_NAMES
+                      ).map((d, i) => (
                         <option key={d} value={i}>
-                          每{d}
+                          {lang === "en" ? d : `每${d}`}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div className="field">
-                    <label htmlFor="lineNotifyTime">每週推播時間（台灣時間）</label>
+                    <label htmlFor="lineNotifyTime">
+                      {lang === "en" ? "Weekly Reminder Time (Taipei)" : "每週推播時間（台灣時間）"}
+                    </label>
                     <input
                       id="lineNotifyTime"
                       type="time"
@@ -2050,14 +2117,16 @@ export default function AdminConsole() {
                         })
                       }
                     />
-                    啟用每週自動開放 / 截止登記時段
+                    {lang === "en"
+                      ? "Enable weekly auto open / close registration window"
+                      : "啟用每週自動開放 / 截止登記時段"}
                   </label>
                 </div>
 
                 {settingsDraft.scheduleEnabled && (
                   <div className="field-grid" style={{ marginBottom: 14 }}>
                     <div className="field">
-                      <label>開放登記時間</label>
+                      <label>{lang === "en" ? "Open Time" : "開放登記時間"}</label>
                       <div className="input-row">
                         <select
                           className="select"
@@ -2069,7 +2138,10 @@ export default function AdminConsole() {
                             })
                           }
                         >
-                          {DAY_NAMES.map((d, i) => (
+                          {(lang === "en"
+                            ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+                            : DAY_NAMES
+                          ).map((d, i) => (
                             <option key={d} value={i}>
                               {d}
                             </option>
@@ -2089,7 +2161,7 @@ export default function AdminConsole() {
                       </div>
                     </div>
                     <div className="field">
-                      <label>截止登記時間</label>
+                      <label>{lang === "en" ? "Close Time" : "截止登記時間"}</label>
                       <div className="input-row">
                         <select
                           className="select"
@@ -2101,7 +2173,10 @@ export default function AdminConsole() {
                             })
                           }
                         >
-                          {DAY_NAMES.map((d, i) => (
+                          {(lang === "en"
+                            ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+                            : DAY_NAMES
+                          ).map((d, i) => (
                             <option key={d} value={i}>
                               {d}
                             </option>
@@ -2125,7 +2200,7 @@ export default function AdminConsole() {
 
                 <div className="field" style={{ marginBottom: 14 }}>
                   <label htmlFor="lineMessageTemplate">
-                    LINE 推播訊息內容（可用 {"{deadline}"} 代表截止時間）
+                    {t.publishTemplateLabel}
                   </label>
                   <textarea
                     id="lineMessageTemplate"
@@ -2142,7 +2217,9 @@ export default function AdminConsole() {
                 </div>
 
                 <div className="field" style={{ marginBottom: 14 }}>
-                  <label htmlFor="announcement">網站首頁公告</label>
+                  <label htmlFor="announcement">
+                    {lang === "en" ? "Portal Announcement Banner" : "網站首頁公告"}
+                  </label>
                   <input
                     id="announcement"
                     className="input"
@@ -2157,7 +2234,7 @@ export default function AdminConsole() {
                 </div>
 
                 <div className="field" style={{ marginBottom: 16 }}>
-                  <label htmlFor="siteUrl">公開網址（LINE 卡片按鈕連結用，選填）</label>
+                  <label htmlFor="siteUrl">{t.publishUrlLabel}</label>
                   <input
                     id="siteUrl"
                     className="input"

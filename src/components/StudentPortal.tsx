@@ -780,29 +780,32 @@ export default function StudentPortal() {
 
               {pn.mediaUrl && pn.mediaType === "video" && (
                 <div>
-                  <video
-                    src={videoBlobUrl || pn.mediaUrl}
-                    controls
-                    playsInline
-                    preload="auto"
-                    onEnded={() => setVideoEnded(true)}
-                    onError={() => {
-                      setVideoError(true);
-                      setVideoEnded(true);
-                    }}
-                    style={{
-                      width: "100%",
-                      maxHeight: 360,
-                      borderRadius: "var(--radius-md)",
-                      background: "#000",
-                    }}
-                  />
-                  {videoError && (
-                    <p className="helper-text" style={{ color: "var(--danger)", marginTop: 6 }}>
-                      {lang === "en"
-                        ? "Video could not be played in this browser (close button unlocked)."
-                        : "影片無法在此瀏覽器播放（已自動解鎖關閉按鈕）。"}
-                    </p>
+                  {!videoError ? (
+                    <video
+                      src={videoBlobUrl || pn.mediaUrl}
+                      controls
+                      playsInline
+                      preload="auto"
+                      onEnded={() => setVideoEnded(true)}
+                      onError={() => {
+                        setVideoError(true);
+                        setVideoEnded(true);
+                      }}
+                      style={{
+                        width: "100%",
+                        maxHeight: 360,
+                        borderRadius: "var(--radius-md)",
+                        background: "#000",
+                      }}
+                    />
+                  ) : (
+                    <div className="banner info" style={{ marginBottom: 0 }}>
+                      <span>
+                        {lang === "en"
+                          ? "⚠️ Video unavailable in this browser. Please finish reading the notice above to close."
+                          : "⚠️ 影片無法在此瀏覽器播放，請閱讀上方文字後即可關閉。"}
+                      </span>
+                    </div>
                   )}
                 </div>
               )}
