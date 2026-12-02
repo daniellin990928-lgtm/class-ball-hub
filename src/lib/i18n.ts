@@ -28,10 +28,13 @@ const BALL_NAME_EN_MAP: Record<string, string> = {
 
 const UNIT_EN_MAP: Record<string, string> = {
   顆: "pcs",
+  隻: "pcs",
+  把: "pcs",
   組: "sets",
   支: "pcs",
   個: "pcs",
   副: "pairs",
+  雙: "pairs",
   條: "pcs",
   張: "pcs",
 };
@@ -216,7 +219,7 @@ export const ADMIN_I18N = {
     closedBadge: "● Locked",
     frontendBtn: "Portal",
     logoutBtn: "Logout",
-    langToggle: "中文",
+    langToggle: "Chinese",
 
     // Lock banner
     lockedBannerTitle: "System is manually locked:",

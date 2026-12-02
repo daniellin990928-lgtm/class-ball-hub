@@ -303,7 +303,10 @@ export default function StudentPortal() {
           <div className="banner info">
             <CalendarClock size={20} style={{ flexShrink: 0, marginTop: 2 }} />
             <div>
-              <strong>{st.todayScheduleTitle}（{data.todayDate}）：</strong>
+              <strong>
+                {st.todayScheduleTitle}
+                {lang === "en" ? ` (${data.todayDate}):` : `（${data.todayDate}）：`}
+              </strong>
               {data.todayEvents.map((ev) => {
                 const list = Object.entries(ev.items)
                   .filter(([, q]) => q > 0)
@@ -313,11 +316,11 @@ export default function StudentPortal() {
                       ? `${b.emoji}${translateBallName(b.name, lang)}×${q}`
                       : `${id}×${q}`;
                   })
-                  .join("、");
+                  .join(lang === "en" ? ", " : "、");
                 return (
                   <div key={ev.id} style={{ marginTop: 4 }}>
                     📌 {ev.title}
-                    {list ? `（${list}）` : ""}
+                    {list ? (lang === "en" ? ` (${list})` : `（${list}）`) : ""}
                     {ev.note ? ` — ${ev.note}` : ""}
                   </div>
                 );
@@ -361,7 +364,9 @@ export default function StudentPortal() {
             <div className="field-grid">
               <div className="field">
                 <label htmlFor="studentId">
-                  {st.studentIdLabel} {data.settings.allowedIdStart} ～ {data.settings.allowedIdEnd}）
+                  {lang === "en"
+                    ? `Student ID (Range ${data.settings.allowedIdStart} - ${data.settings.allowedIdEnd})`
+                    : `${st.studentIdLabel} ${data.settings.allowedIdStart} ～ ${data.settings.allowedIdEnd}）`}
                 </label>
                 <div className="input-row">
                   <input

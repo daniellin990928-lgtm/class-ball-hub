@@ -1236,27 +1236,27 @@ export default function AdminConsole() {
           <>
             <section className="card">
               <div className="card-header">
-                <h1 className="card-title">新增預約排程（考試 / 活動用球）</h1>
+                <h1 className="card-title">{t.addScheduleTitle}</h1>
               </div>
               <p className="helper-text" style={{ marginBottom: 14 }}>
-                預先輸入某一天（例如週五或幾月幾號考試）要借的球數，到了那一天打開後台就會自動跳出提醒，也會顯示在同學首頁與 LINE 推播中！
+                {t.addScheduleDesc}
               </p>
 
               <form onSubmit={handleCreateSchedule}>
                 <div className="field-grid">
                   <div className="field">
-                    <label htmlFor="schedTitle">活動 / 考試名稱</label>
+                    <label htmlFor="schedTitle">{t.schedTitleLabel}</label>
                     <input
                       id="schedTitle"
                       className="input"
-                      placeholder="例如：體育課排球考試"
+                      placeholder={t.schedTitlePlaceholder}
                       value={schedTitle}
                       onChange={(e) => setSchedTitle(e.target.value)}
                       required
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="schedDate">指定日期</label>
+                    <label htmlFor="schedDate">{t.schedDateLabel}</label>
                     <input
                       id="schedDate"
                       type="date"
@@ -1269,7 +1269,7 @@ export default function AdminConsole() {
                 </div>
 
                 <div className="field" style={{ marginTop: 14 }}>
-                  <label>預定要借的球類數量</label>
+                  <label>{t.schedItemsLabel}</label>
                   <div className="ball-grid">
                     {data.ballTypes.map((ball) => {
                       const q = schedItems[ball.id] || 0;
@@ -1282,7 +1282,7 @@ export default function AdminConsole() {
                           <div className="ball-card-top">
                             <span>{ball.emoji}</span>
                             <span style={{ fontWeight: 700, fontSize: 14 }}>
-                              {ball.name}
+                              {translateBallName(ball.name, lang)}
                             </span>
                           </div>
                           <div className="stepper">
@@ -1320,11 +1320,11 @@ export default function AdminConsole() {
 
                 <div className="field-grid" style={{ marginTop: 14 }}>
                   <div className="field">
-                    <label htmlFor="schedNote">備註</label>
+                    <label htmlFor="schedNote">{t.schedNoteLabel}</label>
                     <input
                       id="schedNote"
                       className="input"
-                      placeholder="例如：第 3-4 節操場集合"
+                      placeholder={t.schedNotePlaceholder}
                       value={schedNote}
                       onChange={(e) => setSchedNote(e.target.value)}
                     />
@@ -1336,7 +1336,7 @@ export default function AdminConsole() {
                         checked={schedAutoNotify}
                         onChange={(e) => setSchedAutoNotify(e.target.checked)}
                       />
-                      當天早上自動包含在 LINE 提醒中
+                      {t.schedAutoNotifyLabel}
                     </label>
                   </div>
                 </div>
@@ -1346,17 +1346,17 @@ export default function AdminConsole() {
                   className="btn btn-primary"
                   style={{ marginTop: 16 }}
                 >
-                  <Plus size={16} /> 新增預約排程
+                  <Plus size={16} /> {t.addScheduleBtn}
                 </button>
               </form>
             </section>
 
             <section className="card">
               <div className="card-header">
-                <h2 className="card-title">已排程列表</h2>
+                <h2 className="card-title">{t.scheduledListTitle}</h2>
               </div>
               {data.scheduledEvents.length === 0 ? (
-                <p className="helper-text">目前沒有預約排程。</p>
+                <p className="helper-text">{t.noSchedules}</p>
               ) : (
                 <div className="reg-list">
                   {data.scheduledEvents.map((ev) => {
@@ -1365,9 +1365,11 @@ export default function AdminConsole() {
                       .filter(([, q]) => q > 0)
                       .map(([id, q]) => {
                         const b = ballMap.get(id);
-                        return b ? `${b.emoji}${b.name}×${q}` : `${id}×${q}`;
+                        return b
+                          ? `${b.emoji}${translateBallName(b.name, lang)}×${q}`
+                          : `${id}×${q}`;
                       })
-                      .join("、");
+                      .join(lang === "en" ? ", " : "、");
                     return (
                       <div
                         key={ev.id}
@@ -1383,16 +1385,21 @@ export default function AdminConsole() {
                             <span>{ev.targetDate}</span>
                             <span>{ev.title}</span>
                             {isToday && !ev.isCompleted && (
-                              <span className="status-badge pending">就是今天！</span>
+                              <span className="status-badge pending">{t.isTodayBadge}</span>
                             )}
                             {ev.isCompleted && (
-                              <span className="status-badge returned">已處理</span>
+                              <span className="status-badge returned">{t.handledBadge}</span>
                             )}
                           </div>
                           <div className="reg-items-text">
-                            {list || "未指定球數"}
+                            {list || t.noSpecifiedItems}
                           </div>
-                          {ev.note && <div className="reg-note">備註：{ev.note}</div>}
+                          {ev.note && (
+                            <div className="reg-note">
+                              {t.notePrefix}
+                              {ev.note}
+                            </div>
+                          )}
                         </div>
                         <div className="reg-actions">
                           <button
@@ -1400,7 +1407,7 @@ export default function AdminConsole() {
                             className="btn btn-secondary btn-sm"
                             onClick={() => handleToggleSchedule(ev)}
                           >
-                            {ev.isCompleted ? "恢復未處理" : "標記已處理"}
+                            {ev.isCompleted ? t.restorePendingBtn : t.markHandledBtn}
                           </button>
                           <button
                             type="button"
@@ -1831,7 +1838,7 @@ export default function AdminConsole() {
           <>
             <section className="card">
               <div className="card-header">
-                <h1 className="card-title">球類項目管理</h1>
+                <h1 className="card-title">{t.ballManageTitle}</h1>
               </div>
 
               <form
@@ -1852,7 +1859,6 @@ export default function AdminConsole() {
                       emojiPickerTarget === "new" ? null : "new"
                     )
                   }
-                  title="點擊選擇球類表情圖示"
                 >
                   <span>{newBallEmoji}</span>
                   <span style={{ fontSize: 11, color: "var(--text-muted)" }}>▼</span>
@@ -1862,7 +1868,7 @@ export default function AdminConsole() {
                   style={{ flex: 1, minWidth: 140 }}
                   value={newBallName}
                   onChange={(e) => setNewBallName(e.target.value)}
-                  placeholder="球類名稱（例如：匹克球拍）"
+                  placeholder={t.ballNamePlaceholder}
                   required
                 />
                 <input
@@ -1870,7 +1876,7 @@ export default function AdminConsole() {
                   style={{ width: 72 }}
                   value={newBallUnit}
                   onChange={(e) => setNewBallUnit(e.target.value)}
-                  placeholder="單位"
+                  placeholder={t.unitPlaceholder}
                 />
                 <input
                   type="number"
@@ -1880,10 +1886,10 @@ export default function AdminConsole() {
                   style={{ width: 90 }}
                   value={newBallMax}
                   onChange={(e) => setNewBallMax(Number(e.target.value))}
-                  title="每人上限"
+                  title={t.limitLabel}
                 />
                 <button type="submit" className="btn btn-primary">
-                  <Plus size={16} /> 新增
+                  <Plus size={16} /> {t.addBallBtn}
                 </button>
               </form>
 
@@ -1898,7 +1904,7 @@ export default function AdminConsole() {
                   }}
                 >
                   <div className="helper-text" style={{ marginBottom: 8 }}>
-                    點擊選擇球類圖示（滑鼠移上可看名稱）：
+                    {lang === "en" ? "Click to select an icon:" : "點擊選擇球類圖示（滑鼠移上可看名稱）："}
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                     {SPORTS_EMOJIS.map((item) => (
@@ -1909,14 +1915,16 @@ export default function AdminConsole() {
                           newBallEmoji === item.emoji ? "btn-primary" : "btn-secondary"
                         }`}
                         style={{ fontSize: 18, padding: "5px 9px" }}
-                        title={item.label}
+                        title={translateBallName(item.label, lang)}
                         onClick={() => {
                           setNewBallEmoji(item.emoji);
                           setEmojiPickerTarget(null);
                         }}
                       >
                         {item.emoji}{" "}
-                        <span style={{ fontSize: 11 }}>{item.label}</span>
+                        <span style={{ fontSize: 11 }}>
+                          {translateBallName(item.label, lang)}
+                        </span>
                       </button>
                     ))}
                   </div>
@@ -1948,7 +1956,6 @@ export default function AdminConsole() {
                                   emojiPickerTarget === "edit" ? null : "edit"
                                 )
                               }
-                              title="點擊選擇球類表情圖示"
                             >
                               <span>{ballDraft.emoji}</span>
                               <span style={{ fontSize: 11, color: "var(--text-muted)" }}>▼</span>
@@ -1960,7 +1967,7 @@ export default function AdminConsole() {
                             onChange={(e) =>
                               setBallDraft({ ...ballDraft, name: e.target.value })
                             }
-                            placeholder="球類名稱"
+                            placeholder={t.ballNamePlaceholder}
                           />
                           <input
                             className="input"
@@ -1969,10 +1976,10 @@ export default function AdminConsole() {
                             onChange={(e) =>
                               setBallDraft({ ...ballDraft, unit: e.target.value })
                             }
-                            placeholder="單位"
+                            placeholder={t.unitPlaceholder}
                           />
                           <label className="helper-text" style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                            上限
+                            {t.limitLabel}
                             <input
                               type="number"
                               min={1}
@@ -1989,7 +1996,7 @@ export default function AdminConsole() {
                             />
                           </label>
                           <label className="helper-text" style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                            建議總量
+                            {t.stockLabel}
                             <input
                               type="number"
                               min={1}
@@ -2010,7 +2017,7 @@ export default function AdminConsole() {
                             className="btn btn-primary btn-sm"
                             onClick={() => handleSaveBallEdit(b.id)}
                           >
-                            <Check size={14} /> 儲存
+                            <Check size={14} /> {t.saveBtn}
                           </button>
                           <button
                             type="button"
@@ -2020,7 +2027,7 @@ export default function AdminConsole() {
                               setEmojiPickerTarget(null);
                             }}
                           >
-                            <X size={14} /> 取消
+                            <X size={14} /> {t.cancelBtn}
                           </button>
                           </div>
                           {emojiPickerTarget === "edit" && (
@@ -2034,7 +2041,7 @@ export default function AdminConsole() {
                               }}
                             >
                               <div className="helper-text" style={{ marginBottom: 8 }}>
-                                點擊選擇球類圖示：
+                                {lang === "en" ? "Click to select an icon:" : "點擊選擇球類圖示："}
                               </div>
                               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                                 {SPORTS_EMOJIS.map((item) => (
@@ -2047,14 +2054,16 @@ export default function AdminConsole() {
                                         : "btn-secondary"
                                     }`}
                                     style={{ fontSize: 18, padding: "5px 9px" }}
-                                    title={item.label}
+                                    title={translateBallName(item.label, lang)}
                                     onClick={() => {
                                       setBallDraft({ ...ballDraft, emoji: item.emoji });
                                       setEmojiPickerTarget(null);
                                     }}
                                   >
                                     {item.emoji}{" "}
-                                    <span style={{ fontSize: 11 }}>{item.label}</span>
+                                    <span style={{ fontSize: 11 }}>
+                                      {translateBallName(item.label, lang)}
+                                    </span>
                                   </button>
                                 ))}
                               </div>
@@ -2066,12 +2075,12 @@ export default function AdminConsole() {
                           <div className="reg-info">
                             <div className="reg-student">
                               <span>{b.emoji}</span>
-                              <span>{b.name}</span>
+                              <span>{translateBallName(b.name, lang)}</span>
                               {!b.active && (
-                                <span className="status-badge closed">已停用</span>
+                                <span className="status-badge closed">{t.disabledBadge}</span>
                               )}
                               <span className="helper-text">
-                                （單位：{b.unit} · 每人上限 {b.maxPerStudent} · 建議總量 {b.totalStock}）
+                                ({t.unitLabel}: {translateUnit(b.unit, lang)} · {t.limitLabel} {b.maxPerStudent} · {t.stockLabel} {b.totalStock})
                               </span>
                             </div>
                           </div>
@@ -2081,14 +2090,14 @@ export default function AdminConsole() {
                               className="btn btn-secondary btn-sm"
                               onClick={() => startEditBall(b)}
                             >
-                              <Pencil size={13} /> 編輯
+                              <Pencil size={13} /> {t.editBtn}
                             </button>
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
                               onClick={() => handleToggleBall(b)}
                             >
-                              {b.active ? "停用" : "啟用"}
+                              {b.active ? t.disableBtn : t.enableBtn}
                             </button>
                             <button
                               type="button"
@@ -2180,13 +2189,11 @@ export default function AdminConsole() {
             <section className="card">
               <div className="card-header">
                 <h2 className="card-title">
-                  <History size={18} /> 歷史借球歸檔紀錄
+                  <History size={18} /> {t.archivesTitle}
                 </h2>
               </div>
               {data.archives.length === 0 ? (
-                <p className="helper-text">
-                  尚未有歸檔紀錄。當您點擊「確認借球並洗掉紀錄」後，每週清單會自動備份在這裡。
-                </p>
+                <p className="helper-text">{t.noArchives}</p>
               ) : (
                 <div className="reg-list">
                   {data.archives.map((arch) => {
@@ -2194,24 +2201,27 @@ export default function AdminConsole() {
                       .filter(([, q]) => q > 0)
                       .map(([id, q]) => {
                         const b = ballMap.get(id);
-                        return b ? `${b.emoji}${b.name}×${q}` : `${id}×${q}`;
+                        return b
+                          ? `${b.emoji}${translateBallName(b.name, lang)}×${q}`
+                          : `${id}×${q}`;
                       })
-                      .join("、");
+                      .join(lang === "en" ? ", " : "、");
                     return (
                       <div key={arch.id} className="reg-row">
                         <div className="reg-info">
                           <div className="reg-student">
                             <span>
-                              {new Date(arch.archivedAt).toLocaleString("zh-TW", {
-                                timeZone: "Asia/Taipei",
-                              })}
+                              {new Date(arch.archivedAt).toLocaleString(
+                                lang === "en" ? "en-US" : "zh-TW",
+                                { timeZone: "Asia/Taipei" }
+                              )}
                             </span>
                             <span className="status-badge returned">
-                              {arch.totalRegistrations} 人登記
+                              {arch.totalRegistrations} {t.archivedCountSuffix}
                             </span>
                           </div>
                           <div className="reg-items-text">
-                            {summaryText || "無數量"}
+                            {summaryText || t.noSpecifiedItems}
                           </div>
                         </div>
                       </div>
@@ -2230,27 +2240,23 @@ export default function AdminConsole() {
           <div className="modal-box">
             <h3 className="modal-title">
               <RotateCcw size={20} color="var(--danger)" />
-              確認借球並洗掉本週紀錄？
+              {t.resetModalTitle}
             </h3>
-            <p className="modal-desc">
-              按下確定後，目前的 <strong>{data.registrations.length} 筆</strong>{" "}
-              同學登記將會自動備份到「歷史歸檔」，並<strong>清空所有人的登記紀錄</strong>
-              ，讓下一輪同學可以重新填寫！
-            </p>
+            <p className="modal-desc">{t.resetModalDesc}</p>
             <div className="modal-actions">
               <button
                 type="button"
                 className="btn btn-secondary"
                 onClick={() => setShowResetConfirm(false)}
               >
-                取消
+                {t.resetModalCancel}
               </button>
               <button
                 type="button"
                 className="btn btn-danger"
                 onClick={handleBorrowAndReset}
               >
-                確認借球並清空重來
+                {t.resetModalConfirm}
               </button>
             </div>
           </div>
@@ -2263,10 +2269,12 @@ export default function AdminConsole() {
           <div className="modal-box">
             <h3 className="modal-title">
               <Sparkles size={20} color="var(--primary)" />
-              今日預約排程跳出提醒！
+              {t.todayPopupTitle}
             </h3>
             <p className="modal-desc">
-              今天（<strong>{data.todayDate}</strong>）有您預先設定好的用球排程：
+              {lang === "en"
+                ? `Scheduled events for today (${data.todayDate}):`
+                : `今天（${data.todayDate}）有您預先設定好的用球排程：`}
             </p>
 
             <div className="reg-list">
@@ -2275,7 +2283,9 @@ export default function AdminConsole() {
                   .filter(([, q]) => q > 0)
                   .map(([id, q]) => {
                     const b = ballMap.get(id);
-                    return b ? `${b.emoji} ${b.name} × ${q} ${b.unit}` : `${id} × ${q}`;
+                    return b
+                      ? `${b.emoji} ${translateBallName(b.name, lang)} × ${q} ${translateUnit(b.unit, lang)}`
+                      : `${id} × ${q}`;
                   })
                   .join("\n");
                 return (
@@ -2294,9 +2304,14 @@ export default function AdminConsole() {
                           whiteSpace: "pre-wrap",
                         }}
                       >
-                        {list || "未指定球數"}
+                        {list || t.noSpecifiedItems}
                       </pre>
-                      {ev.note && <div className="reg-note">備註：{ev.note}</div>}
+                      {ev.note && (
+                        <div className="reg-note">
+                          {t.notePrefix}
+                          {ev.note}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -2312,7 +2327,7 @@ export default function AdminConsole() {
                   setPopupDismissed(true);
                 }}
               >
-                我知道了
+                {t.acknowledgeBtn}
               </button>
               <button
                 type="button"
@@ -2323,10 +2338,15 @@ export default function AdminConsole() {
                   }
                   setShowTodayPopup(false);
                   setPopupDismissed(true);
-                  notify("success", "已將今日排程標記為已處理！");
+                  notify(
+                    "success",
+                    lang === "en"
+                      ? "All today's scheduled events marked handled!"
+                      : "已將今日排程標記為已處理！"
+                  );
                 }}
               >
-                <Check size={16} /> 全部標記為已處理
+                <Check size={16} /> {t.markAllHandledBtn}
               </button>
             </div>
           </div>
