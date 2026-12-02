@@ -56,3 +56,33 @@ export async function POST(req: NextRequest) {
     publicUrl: pub.publicUrl,
   });
 }
+
+export async function DELETE(req: NextRequest) {
+  if (!(await isAdminAuthenticated())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) {
+    return NextResponse.json({ ok: true });
+  }
+
+  const body = await req.json().catch(() => ({}));
+  const mediaUrl = String(body.url || "");
+  if (!mediaUrl.includes(`/${BUCKET}/`)) {
+    return NextResponse.json({ ok: true });
+  }
+
+  const filePath = mediaUrl.split(`/${BUCKET}/`)[1]?.split("?")[0];
+  if (!filePath) {
+    return NextResponse.json({ ok: true });
+  }
+
+  const supabase = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  await supabase.storage.from(BUCKET).remove([filePath]).catch(() => {});
+  return NextResponse.json({ ok: true });
+}

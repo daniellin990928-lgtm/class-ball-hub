@@ -920,6 +920,17 @@ export default function AdminConsole({
     });
   };
 
+  const cleanupUnsavedMedia = (oldUrl: string) => {
+    const savedUrl = data?.settings.popupNotice?.mediaUrl || "";
+    if (oldUrl && oldUrl !== savedUrl && oldUrl.includes("/popup-media/")) {
+      void fetch("/api/admin/media/upload-url", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: oldUrl }),
+      }).catch(() => {});
+    }
+  };
+
   const handlePopupMediaFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
     const file = e.target.files?.[0];
@@ -1112,6 +1123,7 @@ export default function AdminConsole({
           if (!putRes.ok) {
             throw new Error(`Upload failed (${putRes.status})`);
           }
+          cleanupUnsavedMedia(currPopup.mediaUrl);
           setSettingsDraft({
             ...settingsDraft,
             popupNotice: {
@@ -2153,6 +2165,7 @@ export default function AdminConsole({
                         value={pn.mediaUrl.startsWith("data:") ? "" : pn.mediaUrl}
                         onChange={(e) => {
                           const val = e.target.value.trim();
+                          if (!val) cleanupUnsavedMedia(pn.mediaUrl);
                           const isVid = /\.(mp4|mov|m4v|webm|3gp|avi|mkv)(\?|$)/i.test(val);
                           updatePopup({
                             mediaUrl: val,
@@ -2165,7 +2178,10 @@ export default function AdminConsole({
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
-                          onClick={() => updatePopup({ mediaUrl: "", mediaType: "none" })}
+                          onClick={() => {
+                            cleanupUnsavedMedia(pn.mediaUrl);
+                            updatePopup({ mediaUrl: "", mediaType: "none" });
+                          }}
                         >
                           {lang === "en" ? "Clear" : "清除"}
                         </button>
@@ -2206,6 +2222,7 @@ export default function AdminConsole({
                         type="button"
                         className="btn btn-danger btn-sm"
                         onClick={() => {
+                          cleanupUnsavedMedia(pn.mediaUrl);
                           updatePopup({
                             mediaUrl: "",
                             mediaType: "none",
