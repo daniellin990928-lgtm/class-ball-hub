@@ -111,6 +111,8 @@ export default function StudentPortal() {
   const [videoTime, setVideoTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
   const maxWatchedTimeRef = useRef(0);
+  const watchedSecondsRef = useRef(0);
+  const lastWallTickRef = useRef(0);
 
   const fetchState = useCallback(async (lookupId?: string) => {
     try {
@@ -254,10 +256,31 @@ export default function StudentPortal() {
       if (el.playbackRate !== 1) {
         el.playbackRate = 1;
       }
-      if (el.currentTime > maxWatchedTimeRef.current + 1.5) {
+
+      if (el.currentTime > maxWatchedTimeRef.current + 0.8) {
         el.currentTime = maxWatchedTimeRef.current;
+        lastWallTickRef.current = 0;
+        return;
       }
-    }, 250);
+
+      const now = performance.now();
+      if (!el.paused && !el.ended && !el.seeking && el.readyState >= 2) {
+        if (lastWallTickRef.current > 0) {
+          const deltaSec = Math.min(0.25, Math.max(0, (now - lastWallTickRef.current) / 1000));
+          watchedSecondsRef.current += deltaSec;
+          const allowedMax = maxWatchedTimeRef.current + deltaSec * 1.15;
+          if (el.currentTime <= allowedMax + 0.3) {
+            maxWatchedTimeRef.current = Math.max(
+              maxWatchedTimeRef.current,
+              Math.min(el.currentTime, allowedMax)
+            );
+          }
+        }
+        lastWallTickRef.current = now;
+      } else {
+        lastWallTickRef.current = 0;
+      }
+    }, 100);
 
     return () => {
       window.clearInterval(timer);
@@ -885,7 +908,7 @@ export default function StudentPortal() {
                         onSeeking={(e) => {
                           if (
                             needVideo &&
-                            e.currentTarget.currentTime > maxWatchedTimeRef.current + 1.5
+                            e.currentTarget.currentTime > maxWatchedTimeRef.current + 0.8
                           ) {
                             e.currentTarget.currentTime = maxWatchedTimeRef.current;
                           }
@@ -893,30 +916,33 @@ export default function StudentPortal() {
                         onSeeked={(e) => {
                           if (
                             needVideo &&
-                            e.currentTarget.currentTime > maxWatchedTimeRef.current + 1.5
+                            e.currentTarget.currentTime > maxWatchedTimeRef.current + 0.8
                           ) {
                             e.currentTarget.currentTime = maxWatchedTimeRef.current;
                           }
                         }}
                         onTimeUpdate={(e) => {
                           const el = e.currentTarget;
-                          if (needVideo && el.currentTime > maxWatchedTimeRef.current + 1.5) {
+                          if (needVideo && el.currentTime > maxWatchedTimeRef.current + 0.8) {
                             el.currentTime = maxWatchedTimeRef.current;
                             return;
                           }
-                          if (el.currentTime > maxWatchedTimeRef.current) {
-                            maxWatchedTimeRef.current = el.currentTime;
-                          }
-                          setVideoTime(el.currentTime);
+                          setVideoTime(
+                            needVideo
+                              ? Math.min(el.currentTime, maxWatchedTimeRef.current + 0.8)
+                              : el.currentTime
+                          );
                         }}
                         onEnded={(e) => {
                           const el = e.currentTarget;
                           if (
                             needVideo &&
                             el.duration > 0 &&
-                            maxWatchedTimeRef.current < el.duration - 2
+                            (maxWatchedTimeRef.current < el.duration - 1.5 ||
+                              watchedSecondsRef.current < el.duration - 1.8)
                           ) {
                             el.currentTime = maxWatchedTimeRef.current;
+                            setVideoEnded(false);
                             void el.play().catch(() => {});
                             return;
                           }
