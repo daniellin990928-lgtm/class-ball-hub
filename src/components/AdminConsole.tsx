@@ -722,7 +722,7 @@ export default function AdminConsole({
       video.src = objUrl;
 
       video.onloadedmetadata = () => {
-        const maxW = 720;
+        const maxW = 540;
         const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
         const w = Math.max(2, Math.floor((video.videoWidth * scale) / 2) * 2);
         const h = Math.max(2, Math.floor((video.videoHeight * scale) / 2) * 2);
@@ -740,7 +740,7 @@ export default function AdminConsole({
         const stream = canvas.captureStream(24);
         const recorder = new MediaRecorder(stream, {
           mimeType,
-          videoBitsPerSecond: 1_200_000,
+          videoBitsPerSecond: 750_000,
         });
         const chunks: BlobPart[] = [];
         recorder.ondataavailable = (ev) => {
@@ -768,6 +768,12 @@ export default function AdminConsole({
           onProgress(100);
           if (recorder.state !== "inactive") recorder.stop();
         };
+
+        try {
+          video.playbackRate = 2;
+        } catch {
+          // Fallback to 1x if browser restricts playbackRate
+        }
 
         recorder.start(250);
         video.play().then(() => {
@@ -825,7 +831,7 @@ export default function AdminConsole({
       reader.readAsDataURL(file);
     } else if (file.type.startsWith("video/")) {
       let targetBlob: Blob = file;
-      if (file.size > 2.4 * 1024 * 1024) {
+      if (file.size > 2.2 * 1024 * 1024) {
         setVideoCompressing(true);
         setVideoProgress(0);
         try {
