@@ -148,6 +148,8 @@ export default function AdminConsole({
   // Settings draft
   const [settingsDraft, setSettingsDraft] = useState<AppSettings | null>(null);
   const [pushingLine, setPushingLine] = useState(false);
+  const [videoCompressing, setVideoCompressing] = useState(false);
+  const [videoProgress, setVideoProgress] = useState(0);
 
   const t = ADMIN_I18N[lang];
 
@@ -683,6 +685,98 @@ export default function AdminConsole({
     }
   };
 
+  const compressVideoInBrowser = (
+    file: File,
+    onProgress: (pct: number) => void
+  ): Promise<Blob> => {
+    return new Promise((resolve, reject) => {
+      if (typeof MediaRecorder === "undefined") {
+        reject(new Error("MediaRecorder unsupported"));
+        return;
+      }
+
+      const candidates = [
+        "video/mp4",
+        "video/webm;codecs=vp8",
+        "video/webm",
+      ];
+      const mimeType = candidates.find((m) => MediaRecorder.isTypeSupported(m));
+      if (!mimeType) {
+        reject(new Error("No supported video recorder mimeType"));
+        return;
+      }
+
+      const video = document.createElement("video");
+      video.muted = true;
+      video.playsInline = true;
+      const objUrl = URL.createObjectURL(file);
+      video.src = objUrl;
+
+      video.onloadedmetadata = () => {
+        const maxW = 480;
+        const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
+        const w = Math.max(2, Math.floor((video.videoWidth * scale) / 2) * 2);
+        const h = Math.max(2, Math.floor((video.videoHeight * scale) / 2) * 2);
+
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx || !canvas.captureStream) {
+          URL.revokeObjectURL(objUrl);
+          reject(new Error("Canvas captureStream unsupported"));
+          return;
+        }
+
+        const stream = canvas.captureStream(24);
+        const recorder = new MediaRecorder(stream, {
+          mimeType,
+          videoBitsPerSecond: 600_000,
+        });
+        const chunks: BlobPart[] = [];
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+        };
+        recorder.onstop = () => {
+          URL.revokeObjectURL(objUrl);
+          resolve(new Blob(chunks, { type: mimeType.split(";")[0] }));
+        };
+        recorder.onerror = () => {
+          URL.revokeObjectURL(objUrl);
+          reject(new Error("Recording error"));
+        };
+
+        const drawFrame = () => {
+          if (video.paused || video.ended) return;
+          ctx.drawImage(video, 0, 0, w, h);
+          if (video.duration > 0) {
+            onProgress(Math.min(99, Math.round((video.currentTime / video.duration) * 100)));
+          }
+          requestAnimationFrame(drawFrame);
+        };
+
+        video.onended = () => {
+          onProgress(100);
+          if (recorder.state !== "inactive") recorder.stop();
+        };
+
+        recorder.start(250);
+        video.play().then(() => {
+          requestAnimationFrame(drawFrame);
+        }).catch((err) => {
+          if (recorder.state !== "inactive") recorder.stop();
+          URL.revokeObjectURL(objUrl);
+          reject(err);
+        });
+      };
+
+      video.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        reject(new Error("Failed to load video"));
+      };
+    });
+  };
+
   const handlePopupMediaFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !settingsDraft) return;
@@ -721,15 +815,36 @@ export default function AdminConsole({
       };
       reader.readAsDataURL(file);
     } else if (file.type.startsWith("video/")) {
+      let targetBlob: Blob = file;
       if (file.size > 2.5 * 1024 * 1024) {
-        notify(
-          "danger",
-          isEn
-            ? "Video file exceeds 2.5MB. Please use a shorter video or paste an MP4 URL."
-            : "影片超過 2.5MB，請改用較短影片或直接貼上 MP4 影片網址。"
-        );
-        return;
+        setVideoCompressing(true);
+        setVideoProgress(0);
+        try {
+          targetBlob = await compressVideoInBrowser(file, (pct) =>
+            setVideoProgress(pct)
+          );
+          if (targetBlob.size > 2.8 * 1024 * 1024) {
+            notify(
+              "danger",
+              isEn
+                ? "Compressed video is still over 2.8MB. Please trim the video shorter or paste an MP4 URL."
+                : "壓縮後影片仍超過 2.8MB，請將影片剪短一點或直接貼上 MP4 網址。"
+            );
+            return;
+          }
+        } catch {
+          notify(
+            "danger",
+            isEn
+              ? "Auto-compression failed on this browser. Please use a video <= 2.5MB or paste an MP4 URL."
+              : "此瀏覽器無法自動壓縮影片，請改用 2.5MB 以內短片或貼上 MP4 網址。"
+          );
+          return;
+        } finally {
+          setVideoCompressing(false);
+        }
       }
+
       const reader = new FileReader();
       reader.onload = () => {
         setSettingsDraft({
@@ -740,9 +855,14 @@ export default function AdminConsole({
             mediaUrl: String(reader.result),
           },
         });
-        notify("success", isEn ? "Video loaded! Remember to click Save." : "影片已載入！記得按「儲存彈出通知」。");
+        notify(
+          "success",
+          isEn
+            ? "Video ready! Remember to click Save Popup Notice."
+            : "影片已壓縮載入完成！記得按「儲存彈出通知設定」。"
+        );
       };
-      reader.readAsDataURL(file);
+      reader.readAsDataURL(targetBlob);
     } else {
       notify("danger", isEn ? "Unsupported file type." : "僅支援圖片或影片檔案。");
     }
@@ -1643,16 +1763,24 @@ export default function AdminConsole({
                   <div className="field">
                     <label htmlFor="popupFile">
                       {lang === "en"
-                        ? "Upload Image or Video (Video <= 3.2MB)"
-                        : "上傳圖片或影片（影片限 3.2MB 以內）"}
+                        ? "Upload Image or Video (Auto-compresses large files)"
+                        : "上傳圖片或影片（過大時會自動壓縮）"}
                     </label>
                     <input
                       id="popupFile"
                       type="file"
                       accept="image/*,video/*"
                       className="input"
+                      disabled={videoCompressing}
                       onChange={handlePopupMediaFile}
                     />
+                    {videoCompressing && (
+                      <span className="helper-text" style={{ color: "var(--primary)", fontWeight: 600 }}>
+                        {lang === "en"
+                          ? `🎬 Compressing video... ${videoProgress}%`
+                          : `🎬 影片較大，正在自動壓縮中... ${videoProgress}%`}
+                      </span>
+                    )}
                   </div>
                   <div className="field">
                     <label htmlFor="popupMediaUrl">
