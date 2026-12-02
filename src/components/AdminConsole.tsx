@@ -722,7 +722,7 @@ export default function AdminConsole({
       video.src = objUrl;
 
       video.onloadedmetadata = () => {
-        const maxW = 540;
+        const maxW = 420;
         const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
         const w = Math.max(2, Math.floor((video.videoWidth * scale) / 2) * 2);
         const h = Math.max(2, Math.floor((video.videoHeight * scale) / 2) * 2);
@@ -737,10 +737,10 @@ export default function AdminConsole({
           return;
         }
 
-        const stream = canvas.captureStream(24);
+        const stream = canvas.captureStream(18);
         const recorder = new MediaRecorder(stream, {
           mimeType,
-          videoBitsPerSecond: 750_000,
+          videoBitsPerSecond: 450_000,
         });
         const chunks: BlobPart[] = [];
         recorder.ondataavailable = (ev) => {
@@ -768,12 +768,6 @@ export default function AdminConsole({
           onProgress(100);
           if (recorder.state !== "inactive") recorder.stop();
         };
-
-        try {
-          video.playbackRate = 2;
-        } catch {
-          // Fallback to 1x if browser restricts playbackRate
-        }
 
         recorder.start(250);
         video.play().then(() => {
@@ -831,7 +825,7 @@ export default function AdminConsole({
       reader.readAsDataURL(file);
     } else if (file.type.startsWith("video/")) {
       let targetBlob: Blob = file;
-      if (file.size > 2.2 * 1024 * 1024) {
+      if (file.size > 2.4 * 1024 * 1024) {
         setVideoCompressing(true);
         setVideoProgress(0);
         try {
@@ -839,12 +833,13 @@ export default function AdminConsole({
             setVideoProgress(pct)
           );
           targetBlob = compressed.size < file.size ? compressed : file;
-          if (targetBlob.size > 2.8 * 1024 * 1024) {
+          if (targetBlob.size > 3.2 * 1024 * 1024) {
+            const sizeMb = (targetBlob.size / (1024 * 1024)).toFixed(1);
             notify(
               "danger",
               isEn
-                ? "Compressed video is still over 2.8MB. Please trim the video shorter or paste an MP4 URL."
-                : "壓縮後影片仍超過 2.8MB，請將影片剪短一點或直接貼上 MP4 網址。"
+                ? `Compressed video is ${sizeMb}MB (limit 3.2MB). Please trim the video shorter or paste an MP4 URL.`
+                : `壓縮後影片為 ${sizeMb}MB（上限 3.2MB），請稍微剪短或直接貼上 MP4 網址。`
             );
             return;
           }
