@@ -999,7 +999,7 @@ export default function AdminConsole({
       }
 
       let targetBlob: Blob = file;
-      const shouldCompress720p = file.size > 15 * 1024 * 1024 || !includeVideoAudio;
+      const shouldCompress720p = file.size > 35 * 1024 * 1024 || !includeVideoAudio;
 
       if (shouldCompress720p) {
         setVideoCompressing(true);
@@ -1026,7 +1026,26 @@ export default function AdminConsole({
             prewarmAudioCtx.close().catch(() => {});
             prewarmAudioCtx = null;
           }
-          if (file.size > 48 * 1024 * 1024) {
+          // Retry once without audio if audio capture failed on this browser
+          let retrySucceeded = false;
+          if (includeVideoAudio) {
+            try {
+              setVideoProgress(0);
+              const compressedMuted = await compressVideoInBrowser(
+                file,
+                false,
+                null,
+                (pct) => setVideoProgress(pct)
+              );
+              if (compressedMuted.size < file.size) {
+                targetBlob = compressedMuted;
+                retrySucceeded = true;
+              }
+            } catch {
+              // handled below
+            }
+          }
+          if (!retrySucceeded && file.size > 48 * 1024 * 1024) {
             const msg = isEn
               ? "Auto-compression failed and video exceeds 48MB. Please trim it shorter or paste an MP4 URL."
               : "此瀏覽器無法自動壓縮且影片超過 48MB，請稍微剪短或直接貼上 MP4 網址。";
@@ -2285,9 +2304,15 @@ export default function AdminConsole({
                   )}
                 </div>
 
-                <button type="submit" className="btn btn-primary">
+                <button type="submit" className="btn btn-primary" disabled={videoCompressing}>
                   <Check size={16} />{" "}
-                  {lang === "en" ? "Save Popup Notice" : "儲存彈出通知設定"}
+                  {videoCompressing
+                    ? lang === "en"
+                      ? `Processing video (${videoProgress}%)...`
+                      : `影片壓縮中 (${videoProgress}%)，請稍候...`
+                    : lang === "en"
+                      ? "Save Popup Notice"
+                      : "儲存彈出通知設定"}
                 </button>
               </form>
             </section>
