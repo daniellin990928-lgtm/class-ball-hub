@@ -69,6 +69,27 @@ export async function PATCH(req: NextRequest) {
     ...(body.siteLang === "zh" || body.siteLang === "en"
       ? { siteLang: body.siteLang }
       : {}),
+    ...(body.popupNotice !== undefined
+      ? {
+          popupNotice: {
+            enabled: Boolean(body.popupNotice.enabled),
+            title: String(body.popupNotice.title || "").trim(),
+            message: String(body.popupNotice.message || ""),
+            mediaType:
+              body.popupNotice.mediaType === "image" ||
+              body.popupNotice.mediaType === "video"
+                ? body.popupNotice.mediaType
+                : "none",
+            mediaUrl: String(body.popupNotice.mediaUrl || "").trim(),
+            requireCompletion: Boolean(body.popupNotice.requireCompletion),
+            requireVideoEnd: Boolean(body.popupNotice.requireVideoEnd),
+            minReadSeconds: Math.max(
+              0,
+              Math.min(300, Math.floor(Number(body.popupNotice.minReadSeconds) || 0))
+            ),
+          },
+        }
+      : {}),
   };
 
   await writeDb(db);

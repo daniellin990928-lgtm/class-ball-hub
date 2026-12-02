@@ -648,6 +648,71 @@ export default function AdminConsole() {
     }
   };
 
+  const handlePopupMediaFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !settingsDraft) return;
+    const isEn = lang === "en";
+    const currPopup = settingsDraft.popupNotice || {
+      enabled: false,
+      title: "",
+      message: "",
+      mediaType: "none" as const,
+      mediaUrl: "",
+      requireCompletion: false,
+      requireVideoEnd: false,
+      minReadSeconds: 5,
+    };
+
+    if (file.type.startsWith("image/")) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 1200;
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext("2d");
+          ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const compressed = canvas.toDataURL("image/jpeg", 0.8);
+          setSettingsDraft({
+            ...settingsDraft,
+            popupNotice: { ...currPopup, mediaType: "image", mediaUrl: compressed },
+          });
+          notify("success", isEn ? "Image loaded! Remember to click Save." : "圖片已載入！記得按「儲存彈出通知」。");
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    } else if (file.type.startsWith("video/")) {
+      if (file.size > 3.2 * 1024 * 1024) {
+        notify(
+          "danger",
+          isEn
+            ? "Video file exceeds 3.2MB. Please use a shorter video or paste a video URL."
+            : "影片超過 3.2MB，請改用較短影片或直接貼上影片網址（MP4）。"
+        );
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        setSettingsDraft({
+          ...settingsDraft,
+          popupNotice: {
+            ...currPopup,
+            mediaType: "video",
+            mediaUrl: String(reader.result),
+          },
+        });
+        notify("success", isEn ? "Video loaded! Remember to click Save." : "影片已載入！記得按「儲存彈出通知」。");
+      };
+      reader.readAsDataURL(file);
+    } else {
+      notify("danger", isEn ? "Unsupported file type." : "僅支援圖片或影片檔案。");
+    }
+  };
+
   const startEditBall = (ball: BallType) => {
     setEditingBallId(ball.id);
     setBallDraft({
@@ -1427,12 +1492,233 @@ export default function AdminConsole() {
         )}
 
         {/* TAB 3: LINE & IPHONE SHORTCUTS */}
-        {tab === "line" && (
+        {tab === "line" && (() => {
+          const pn = settingsDraft.popupNotice || {
+            enabled: false,
+            title: "📢 康樂股長重要通知",
+            message: "",
+            mediaType: "none" as const,
+            mediaUrl: "",
+            requireCompletion: false,
+            requireVideoEnd: false,
+            minReadSeconds: 5,
+          };
+          const updatePopup = (patch: Partial<typeof pn>) =>
+            setSettingsDraft({
+              ...settingsDraft,
+              popupNotice: { ...pn, ...patch },
+            });
+
+          return (
           <>
             <section className="card">
               <div className="card-header">
-                <h1 className="card-title">📱 iPhone 捷徑自動排程（免設 LINE Bot）</h1>
-                <span className="status-badge open">推薦最簡單</span>
+                <h1 className="card-title">
+                  {lang === "en"
+                    ? "📢 Startup Popup Notice (Auto-opens on visit)"
+                    : "📢 首頁彈出通知設定（打開網站立即跳出）"}
+                </h1>
+                <span className={`status-badge ${pn.enabled ? "open" : "closed"}`}>
+                  {pn.enabled
+                    ? lang === "en"
+                      ? "● Active"
+                      : "● 已開啟"
+                    : lang === "en"
+                      ? "● Off"
+                      : "● 未開啟"}
+                </span>
+              </div>
+
+              <form onSubmit={handleSaveSettings}>
+                <div className="field" style={{ marginBottom: 14 }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={pn.enabled}
+                      onChange={(e) => updatePopup({ enabled: e.target.checked })}
+                    />
+                    {lang === "en"
+                      ? "Enable startup popup notice for all visitors"
+                      : "啟用首頁彈出通知（同學打開網站會先跳出此視窗，右上角可按 ✕ 關閉）"}
+                  </label>
+                </div>
+
+                <div className="field" style={{ marginBottom: 12 }}>
+                  <label htmlFor="popupTitle">
+                    {lang === "en" ? "Notice Title (not auto-translated)" : "通知標題（不會自動翻譯）"}
+                  </label>
+                  <input
+                    id="popupTitle"
+                    className="input"
+                    value={pn.title}
+                    onChange={(e) => updatePopup({ title: e.target.value })}
+                    placeholder={lang === "en" ? "e.g. Important Notice" : "例如：📢 重要通知"}
+                  />
+                </div>
+
+                <div className="field" style={{ marginBottom: 12 }}>
+                  <label htmlFor="popupMsg">
+                    {lang === "en" ? "Notice Message (not auto-translated)" : "通知文字內容（不會自動翻譯）"}
+                  </label>
+                  <textarea
+                    id="popupMsg"
+                    className="textarea"
+                    rows={3}
+                    value={pn.message}
+                    onChange={(e) => updatePopup({ message: e.target.value })}
+                    placeholder={
+                      lang === "en"
+                        ? "Enter notice content..."
+                        : "輸入想通知同學的文字..."
+                    }
+                  />
+                </div>
+
+                <div className="field-grid" style={{ marginBottom: 12 }}>
+                  <div className="field">
+                    <label htmlFor="popupFile">
+                      {lang === "en"
+                        ? "Upload Image or Video (Video <= 3.2MB)"
+                        : "上傳圖片或影片（影片限 3.2MB 以內）"}
+                    </label>
+                    <input
+                      id="popupFile"
+                      type="file"
+                      accept="image/*,video/*"
+                      className="input"
+                      onChange={handlePopupMediaFile}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="popupMediaUrl">
+                      {lang === "en"
+                        ? "Or Paste Image / MP4 URL"
+                        : "或直接貼上圖片 / MP4 影片網址"}
+                    </label>
+                    <div className="input-row">
+                      <input
+                        id="popupMediaUrl"
+                        className="input"
+                        value={pn.mediaUrl.startsWith("data:") ? "" : pn.mediaUrl}
+                        onChange={(e) => {
+                          const val = e.target.value.trim();
+                          const isVid = /\.(mp4|mov|webm)(\?|$)/i.test(val);
+                          updatePopup({
+                            mediaUrl: val,
+                            mediaType: !val ? "none" : isVid ? "video" : "image",
+                          });
+                        }}
+                        placeholder="https://..."
+                      />
+                      {pn.mediaUrl && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => updatePopup({ mediaUrl: "", mediaType: "none" })}
+                        >
+                          {lang === "en" ? "Clear" : "清除"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {pn.mediaUrl && (
+                  <div style={{ marginBottom: 14 }}>
+                    {pn.mediaType === "image" ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={pn.mediaUrl}
+                        alt="Preview"
+                        style={{
+                          maxHeight: 160,
+                          borderRadius: "var(--radius-sm)",
+                          border: "1px solid var(--border)",
+                        }}
+                      />
+                    ) : (
+                      <video
+                        src={pn.mediaUrl}
+                        controls
+                        style={{
+                          maxHeight: 160,
+                          borderRadius: "var(--radius-sm)",
+                          background: "#000",
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
+
+                <div
+                  style={{
+                    background: "var(--surface-muted)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "var(--radius-md)",
+                    padding: 12,
+                    marginBottom: 14,
+                  }}
+                >
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontWeight: 600, fontSize: 14 }}>
+                    <input
+                      type="checkbox"
+                      checked={pn.requireCompletion}
+                      onChange={(e) =>
+                        updatePopup({ requireCompletion: e.target.checked })
+                      }
+                    />
+                    {lang === "en"
+                      ? "Require reading time or full video before closing (✕)"
+                      : "🔒 強制閱讀時間／看完影片後才能按右上角「✕」關閉"}
+                  </label>
+
+                  {pn.requireCompletion && (
+                    <div className="field-grid" style={{ marginTop: 10 }}>
+                      <div className="field">
+                        <label htmlFor="minReadSeconds">
+                          {lang === "en" ? "Minimum Reading Time (seconds)" : "自訂最少閱讀時間（秒）"}
+                        </label>
+                        <input
+                          id="minReadSeconds"
+                          type="number"
+                          min={0}
+                          max={300}
+                          className="input"
+                          value={pn.minReadSeconds}
+                          onChange={(e) =>
+                            updatePopup({ minReadSeconds: Number(e.target.value) })
+                          }
+                        />
+                      </div>
+                      <div className="field" style={{ justifyContent: "flex-end" }}>
+                        <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                          <input
+                            type="checkbox"
+                            checked={pn.requireVideoEnd}
+                            onChange={(e) =>
+                              updatePopup({ requireVideoEnd: e.target.checked })
+                            }
+                          />
+                          {lang === "en"
+                            ? "Must watch video to the end"
+                            : "必須完整看完影片才解鎖關閉"}
+                        </label>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <button type="submit" className="btn btn-primary">
+                  <Check size={16} />{" "}
+                  {lang === "en" ? "Save Popup Notice" : "儲存彈出通知設定"}
+                </button>
+              </form>
+            </section>
+
+            <section className="card">
+              <div className="card-header">
+                <h2 className="card-title">{t.shortcutCardTitle}</h2>
+                <span className="status-badge open">{t.recommendedBadge}</span>
               </div>
               <p className="helper-text" style={{ marginBottom: 12 }}>
                 直接用 iPhone 內建「捷徑」App 的「自動化」功能，每週固定時間自動抓取最新借球公告與連結，傳送到班級 LINE 群組！
@@ -1826,12 +2112,13 @@ export default function AdminConsole() {
                 </div>
 
                 <button type="submit" className="btn btn-primary">
-                  儲存推播與時段設定
+                  {t.saveAllSettingsBtn}
                 </button>
               </form>
             </section>
           </>
-        )}
+          );
+        })()}
 
         {/* TAB 4: BALLS & ARCHIVES */}
         {tab === "balls" && (

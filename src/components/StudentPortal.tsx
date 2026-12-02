@@ -10,8 +10,14 @@ import {
   Settings,
   Trash2,
   AlertCircle,
+  X,
 } from "lucide-react";
-import { BallType, Registration, ScheduledEvent } from "@/types";
+import {
+  BallType,
+  PopupNoticeConfig,
+  Registration,
+  ScheduledEvent,
+} from "@/types";
 import {
   STUDENT_I18N,
   translateAnnouncement,
@@ -42,6 +48,7 @@ interface PublicState {
     allowedIdStart: string;
     allowedIdEnd: string;
     siteLang?: "zh" | "en";
+    popupNotice?: PopupNoticeConfig | null;
   };
 }
 
@@ -62,6 +69,12 @@ export default function StudentPortal() {
     text: string;
   } | null>(null);
 
+  // Startup Popup Notice state
+  const [showPopupNotice, setShowPopupNotice] = useState(false);
+  const [popupDismissed, setPopupDismissed] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const [videoEnded, setVideoEnded] = useState(false);
+
   const fetchState = useCallback(async (lookupId?: string) => {
     try {
       const qs = lookupId ? `?studentId=${encodeURIComponent(lookupId)}` : "";
@@ -69,6 +82,15 @@ export default function StudentPortal() {
       if (!res.ok) throw new Error("Failed");
       const json: PublicState = await res.json();
       setData(json);
+
+      const pn = json.settings.popupNotice;
+      if (pn?.enabled && !popupDismissed) {
+        setShowPopupNotice(true);
+        setSecondsLeft(
+          pn.requireCompletion && pn.minReadSeconds > 0 ? pn.minReadSeconds : 0
+        );
+        setVideoEnded(false);
+      }
 
       if (lookupId) {
         setStudentId(lookupId);
@@ -107,7 +129,15 @@ export default function StudentPortal() {
     } finally {
       setLoading(false);
     }
-  }, [data?.settings.siteLang]);
+  }, [data?.settings.siteLang, popupDismissed]);
+
+  useEffect(() => {
+    if (!showPopupNotice || secondsLeft <= 0) return;
+    const timer = setInterval(() => {
+      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [showPopupNotice, secondsLeft]);
 
   useEffect(() => {
     const init = async () => {
@@ -565,6 +595,118 @@ export default function StudentPortal() {
           </section>
         </form>
       </main>
+
+      {showPopupNotice && data.settings.popupNotice?.enabled && (() => {
+        const pn = data.settings.popupNotice;
+        const needVideo =
+          pn.requireCompletion &&
+          pn.requireVideoEnd &&
+          pn.mediaType === "video" &&
+          Boolean(pn.mediaUrl);
+        const needTimer = pn.requireCompletion && secondsLeft > 0;
+        const canClose = !needTimer && (!needVideo || videoEnded);
+
+        return (
+          <div className="modal-backdrop">
+            <div
+              className="modal-box"
+              style={{ maxWidth: 540, position: "relative", maxHeight: "90vh", overflowY: "auto" }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  marginBottom: 12,
+                }}
+              >
+                <h3 className="modal-title" style={{ margin: 0 }}>
+                  {pn.title || "📢 Notice"}
+                </h3>
+
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  {!canClose && (
+                    <span className="status-badge pending" style={{ fontSize: 11 }}>
+                      {needTimer
+                        ? lang === "en"
+                          ? `${secondsLeft}s`
+                          : `剩餘 ${secondsLeft} 秒`
+                        : lang === "en"
+                          ? "Watch video"
+                          : "請看完影片"}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="Close"
+                    disabled={!canClose}
+                    onClick={() => {
+                      setShowPopupNotice(false);
+                      setPopupDismissed(true);
+                    }}
+                    className="btn btn-secondary btn-sm"
+                    style={{
+                      width: 34,
+                      height: 34,
+                      padding: 0,
+                      borderRadius: "50%",
+                      opacity: canClose ? 1 : 0.35,
+                    }}
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+              </div>
+
+              {pn.message && (
+                <div
+                  style={{
+                    whiteSpace: "pre-wrap",
+                    fontSize: 15,
+                    lineHeight: 1.65,
+                    marginBottom: pn.mediaUrl ? 14 : 4,
+                    color: "var(--text)",
+                  }}
+                >
+                  {pn.message}
+                </div>
+              )}
+
+              {pn.mediaUrl && pn.mediaType === "image" && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={pn.mediaUrl}
+                  alt={pn.title || "Notice media"}
+                  style={{
+                    width: "100%",
+                    maxHeight: 360,
+                    objectFit: "contain",
+                    borderRadius: "var(--radius-md)",
+                    border: "1px solid var(--border)",
+                    background: "#00000008",
+                  }}
+                />
+              )}
+
+              {pn.mediaUrl && pn.mediaType === "video" && (
+                <video
+                  src={pn.mediaUrl}
+                  controls
+                  playsInline
+                  onEnded={() => setVideoEnded(true)}
+                  style={{
+                    width: "100%",
+                    maxHeight: 360,
+                    borderRadius: "var(--radius-md)",
+                    background: "#000",
+                  }}
+                />
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

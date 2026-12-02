@@ -42,6 +42,17 @@ export interface BorrowArchive {
   note: string;
 }
 
+export interface PopupNoticeConfig {
+  enabled: boolean;
+  title: string;
+  message: string;
+  mediaType: "none" | "image" | "video";
+  mediaUrl: string;
+  requireCompletion: boolean;
+  requireVideoEnd: boolean;
+  minReadSeconds: number;
+}
+
 export interface AppSettings {
   className: string;
   isOpen: boolean;
@@ -63,6 +74,7 @@ export interface AppSettings {
   allowedIdEnd: string;
   bannedStudentIds: string[];
   siteLang: "zh" | "en";
+  popupNotice?: PopupNoticeConfig;
 }
 
 export interface PasskeyCredential {

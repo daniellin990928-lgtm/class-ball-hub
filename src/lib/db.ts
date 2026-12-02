@@ -37,6 +37,16 @@ export const DEFAULT_SETTINGS: AppSettings = {
   allowedIdEnd: "150349",
   bannedStudentIds: [],
   siteLang: "zh",
+  popupNotice: {
+    enabled: false,
+    title: "📢 康樂股長重要通知",
+    message: "",
+    mediaType: "none",
+    mediaUrl: "",
+    requireCompletion: false,
+    requireVideoEnd: false,
+    minReadSeconds: 5,
+  },
 };
 
 function createInitialState(): DatabaseState {

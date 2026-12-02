@@ -51,6 +51,7 @@ export async function GET(req: NextRequest) {
         allowedIdStart: db.settings.allowedIdStart || "150314",
         allowedIdEnd: db.settings.allowedIdEnd || "150349",
         siteLang: db.settings.siteLang || "zh",
+        popupNotice: db.settings.popupNotice || null,
       },
     });
   } catch (err) {
