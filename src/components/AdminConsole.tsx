@@ -30,7 +30,13 @@ import {
   startAuthentication,
   startRegistration,
 } from "@simplewebauthn/browser";
-import { ADMIN_I18N, AdminLang } from "@/lib/i18n";
+import {
+  ADMIN_I18N,
+  AdminLang,
+  translateBallName,
+  translateClassName,
+  translateUnit,
+} from "@/lib/i18n";
 import {
   AppSettings,
   BallType,
@@ -55,12 +61,6 @@ interface AdminData {
 }
 
 const DAY_NAMES = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"];
-
-const STATUS_LABELS: Record<RegistrationStatus, string> = {
-  pending: "待借出",
-  borrowed: "已借出",
-  returned: "已歸還",
-};
 
 const SPORTS_EMOJIS = [
   { emoji: "🏀", label: "籃球" },
@@ -738,7 +738,9 @@ export default function AdminConsole() {
             </div>
             <div>
               <div className="brand-title">{t.consoleTitle}</div>
-              <div className="brand-sub">{data.settings.className}</div>
+              <div className="brand-sub">
+                {translateClassName(data.settings.className, lang)}
+              </div>
             </div>
           </div>
 
@@ -1032,7 +1034,7 @@ export default function AdminConsole() {
 
               {data.registrations.length === 0 ? (
                 <p className="helper-text" style={{ padding: "20px 0", textAlign: "center" }}>
-                  目前尚無同學登記借球。您可以到「LINE 群組推播設定」發送提醒到班級群組！
+                  {t.noRegs}
                 </p>
               ) : (
                 <div className="reg-list">
@@ -1041,9 +1043,18 @@ export default function AdminConsole() {
                       .filter(([, q]) => q > 0)
                       .map(([id, q]) => {
                         const b = ballMap.get(id);
-                        return b ? `${b.emoji} ${b.name}×${q}` : `${id}×${q}`;
+                        return b
+                          ? `${b.emoji} ${translateBallName(b.name, lang)}×${q}`
+                          : `${id}×${q}`;
                       })
                       .join("、");
+
+                    const statusText =
+                      reg.status === "pending"
+                        ? t.statusPending
+                        : reg.status === "borrowed"
+                          ? t.statusBorrowed
+                          : t.statusReturned;
 
                     return (
                       <div key={reg.id} className="reg-row">
@@ -1056,11 +1067,16 @@ export default function AdminConsole() {
                               </span>
                             )}
                             <span className={`status-badge ${reg.status}`}>
-                              {STATUS_LABELS[reg.status]}
+                              {statusText}
                             </span>
                           </div>
                           <div className="reg-items-text">{itemsText}</div>
-                          {reg.note && <div className="reg-note">備註：{reg.note}</div>}
+                          {reg.note && (
+                            <div className="reg-note">
+                              {t.notePrefix}
+                              {reg.note}
+                            </div>
+                          )}
                         </div>
 
                         <div className="reg-actions">
@@ -1075,24 +1091,24 @@ export default function AdminConsole() {
                               )
                             }
                           >
-                            <option value="pending">待借出</option>
-                            <option value="borrowed">已借出</option>
-                            <option value="returned">已歸還</option>
+                            <option value="pending">{t.statusPending}</option>
+                            <option value="borrowed">{t.statusBorrowed}</option>
+                            <option value="returned">{t.statusReturned}</option>
                           </select>
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
                             style={{ color: "var(--danger)", borderColor: "var(--danger-border)" }}
                             onClick={() => handleBanStudent(reg.studentId, reg.id)}
-                            title="封鎖此學號並移除其本次登記"
+                            title={t.banBtn}
                           >
-                            <Ban size={13} /> Ban
+                            <Ban size={13} /> {t.banBtn}
                           </button>
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
                             onClick={() => handleDeleteReg(reg.id)}
-                            title="刪除此筆"
+                            title="Delete"
                           >
                             <Trash2 size={15} color="var(--danger)" />
                           </button>
@@ -1107,10 +1123,10 @@ export default function AdminConsole() {
             <section className="card">
               <div className="card-header">
                 <h2 className="card-title">
-                  <Ban size={18} color="var(--danger)" /> 黑名單管理（禁止借球學號）
+                  <Ban size={18} color="var(--danger)" /> {t.blacklistTitle}
                 </h2>
                 <span className="helper-text">
-                  本班允許學號：{data.settings.allowedIdStart} ～ {data.settings.allowedIdEnd}
+                  {t.allowedRange} {data.settings.allowedIdStart} ～ {data.settings.allowedIdEnd}
                 </span>
               </div>
 
@@ -1124,18 +1140,18 @@ export default function AdminConsole() {
                 <input
                   className="input"
                   style={{ flex: 1, minWidth: 180 }}
-                  placeholder="輸入要封鎖的學號（例如：150320）"
+                  placeholder={t.banPlaceholder}
                   value={banInput}
                   onChange={(e) => setBanInput(e.target.value)}
                   required
                 />
                 <button type="submit" className="btn btn-danger btn-sm">
-                  <Ban size={14} /> 加入黑名單
+                  <Ban size={14} /> {t.addBanBtn}
                 </button>
               </form>
 
               {(data.settings.bannedStudentIds || []).length === 0 ? (
-                <p className="helper-text">目前沒有被封鎖的學號。</p>
+                <p className="helper-text">{t.noBanned}</p>
               ) : (
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                   {(data.settings.bannedStudentIds || []).map((id) => (
@@ -1157,7 +1173,7 @@ export default function AdminConsole() {
                           textDecoration: "underline",
                         }}
                       >
-                        解除
+                        {t.unbanBtn}
                       </button>
                     </span>
                   ))}

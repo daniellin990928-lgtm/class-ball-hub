@@ -12,7 +12,13 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { BallType, Registration, ScheduledEvent } from "@/types";
-import { STUDENT_I18N } from "@/lib/i18n";
+import {
+  STUDENT_I18N,
+  translateAnnouncement,
+  translateBallName,
+  translateClassName,
+  translateUnit,
+} from "@/lib/i18n";
 
 interface PublicState {
   ballTypes: BallType[];
@@ -229,7 +235,9 @@ export default function StudentPortal() {
               🏀
             </div>
             <div>
-              <div className="brand-title">{data.settings.className}</div>
+              <div className="brand-title">
+                {translateClassName(data.settings.className, lang)}
+              </div>
               <div className="brand-sub">{st.scheduleLabel}{deadlineLabel}</div>
             </div>
           </div>
@@ -259,7 +267,9 @@ export default function StudentPortal() {
                   .filter(([, q]) => q > 0)
                   .map(([id, q]) => {
                     const b = ballMap.get(id);
-                    return b ? `${b.emoji}${b.name}×${q}` : `${id}×${q}`;
+                    return b
+                      ? `${b.emoji}${translateBallName(b.name, lang)}×${q}`
+                      : `${id}×${q}`;
                   })
                   .join("、");
                 return (
@@ -277,7 +287,7 @@ export default function StudentPortal() {
         {data.settings.announcement && (
           <div className="banner info" style={{ background: "#fff", borderColor: "var(--border)", color: "var(--text)" }}>
             <ClipboardList size={18} style={{ flexShrink: 0, marginTop: 2, color: "var(--primary)" }} />
-            <div>{data.settings.announcement}</div>
+            <div>{translateAnnouncement(data.settings.announcement, lang)}</div>
           </div>
         )}
 
@@ -369,12 +379,12 @@ export default function StudentPortal() {
                   >
                     <div className="summary-tile-top">
                       <span>{ball.emoji}</span>
-                      <span>{ball.name}</span>
+                      <span>{translateBallName(ball.name, lang)}</span>
                     </div>
                     <div className="summary-tile-num">
                       {totalCount}{" "}
                       <span style={{ fontSize: 13, fontWeight: 500 }}>
-                        {ball.unit}
+                        {translateUnit(ball.unit, lang)}
                       </span>
                     </div>
                     {fixedCount > 0 && (
@@ -402,6 +412,8 @@ export default function StudentPortal() {
                 const studentBooked = data.summary[ball.id] || 0;
                 const fixedBooked = data.settings.fixedItems?.[ball.id] || 0;
                 const totalBooked = studentBooked + fixedBooked;
+                const bName = translateBallName(ball.name, lang);
+                const bUnit = translateUnit(ball.unit, lang);
                 return (
                   <div
                     key={ball.id}
@@ -411,20 +423,20 @@ export default function StudentPortal() {
                       <div className="ball-emoji">{ball.emoji}</div>
                       <div style={{ flex: 1 }}>
                         <div className="ball-name" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                          <span>{ball.name}</span>
+                          <span>{bName}</span>
                           {totalBooked > 0 && (
                             <span
                               className={`status-badge ${totalBooked >= ball.totalStock ? "pending" : "borrowed"}`}
                               style={{ fontSize: 11, padding: "2px 7px" }}
                             >
-                              {st.bookedBadge} {totalBooked} {ball.unit}
+                              {st.bookedBadge} {totalBooked} {bUnit}
                             </span>
                           )}
                         </div>
                         <div className="ball-meta">
                           {fixedBooked > 0
                             ? `${st.fixedShort} ${fixedBooked} ＋ ${st.studentShort} ${studentBooked} · ${st.maxPerStudent} ${ball.maxPerStudent}`
-                            : `${st.currentlyBooked} ${totalBooked} ${ball.unit} · ${st.maxPerStudent} ${ball.maxPerStudent}`}
+                            : `${st.currentlyBooked} ${totalBooked} ${bUnit} · ${st.maxPerStudent} ${ball.maxPerStudent}`}
                         </div>
                       </div>
                     </div>
