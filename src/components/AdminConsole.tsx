@@ -158,6 +158,11 @@ export default function AdminConsole({
   const [pushingLine, setPushingLine] = useState(false);
   const [videoCompressing, setVideoCompressing] = useState(false);
   const [videoProgress, setVideoProgress] = useState(0);
+  const [includeVideoAudio, setIncludeVideoAudio] = useState(true);
+  const [videoStatusMsg, setVideoStatusMsg] = useState<{
+    type: "success" | "danger" | "info";
+    text: string;
+  } | null>(null);
 
   const t = ADMIN_I18N[lang];
 
@@ -705,23 +710,35 @@ export default function AdminConsole({
 
   const compressVideoInBrowser = (
     file: File,
+    includeAudio: boolean,
+    prewarmAudioCtx: AudioContext | null,
     onProgress: (pct: number) => void
   ): Promise<Blob> => {
     return new Promise((resolve, reject) => {
       if (typeof MediaRecorder === "undefined") {
+        if (prewarmAudioCtx) prewarmAudioCtx.close().catch(() => {});
         reject(new Error("MediaRecorder unsupported"));
         return;
       }
 
-      const candidates = [
-        "video/mp4;codecs=avc1,mp4a.40.2",
-        "video/mp4",
-        "video/webm;codecs=vp9,opus",
-        "video/webm;codecs=vp8,opus",
-        "video/webm",
-      ];
+      const candidates = includeAudio
+        ? [
+            "video/mp4;codecs=avc1,mp4a.40.2",
+            "video/mp4",
+            "video/webm;codecs=vp9,opus",
+            "video/webm;codecs=vp8,opus",
+            "video/webm",
+          ]
+        : [
+            "video/mp4;codecs=avc1",
+            "video/mp4",
+            "video/webm;codecs=vp9",
+            "video/webm;codecs=vp8",
+            "video/webm",
+          ];
       const mimeType = candidates.find((m) => MediaRecorder.isTypeSupported(m));
       if (!mimeType) {
+        if (prewarmAudioCtx) prewarmAudioCtx.close().catch(() => {});
         reject(new Error("No supported video recorder mimeType"));
         return;
       }
@@ -731,7 +748,7 @@ export default function AdminConsole({
       const objUrl = URL.createObjectURL(file);
       video.src = objUrl;
 
-      let audioCtx: AudioContext | null = null;
+      let audioCtx: AudioContext | null = prewarmAudioCtx;
       const cleanupAudio = () => {
         if (audioCtx) {
           audioCtx.close().catch(() => {});
@@ -740,7 +757,7 @@ export default function AdminConsole({
       };
 
       video.onloadedmetadata = () => {
-        const maxW = 960;
+        const maxW = 720;
         const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
         const w = Math.max(2, Math.floor((video.videoWidth * scale) / 2) * 2);
         const h = Math.max(2, Math.floor((video.videoHeight * scale) / 2) * 2);
@@ -750,6 +767,7 @@ export default function AdminConsole({
         canvas.height = h;
         const ctx = canvas.getContext("2d");
         if (!ctx || !canvas.captureStream) {
+          cleanupAudio();
           URL.revokeObjectURL(objUrl);
           reject(new Error("Canvas captureStream unsupported"));
           return;
@@ -758,26 +776,33 @@ export default function AdminConsole({
         const videoStream = canvas.captureStream(24);
         const combinedTracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
 
-        try {
-          const AudioCtx =
-            window.AudioContext ||
-            (window as unknown as { webkitAudioContext?: typeof AudioContext })
-              .webkitAudioContext;
-          if (AudioCtx) {
-            audioCtx = new AudioCtx();
-            const source = audioCtx.createMediaElementSource(video);
-            const dest = audioCtx.createMediaStreamDestination();
-            source.connect(dest);
-            // Do NOT connect to audioCtx.destination so compression stays silent locally
-            const audioTracks = dest.stream.getAudioTracks();
-            if (audioTracks.length > 0) {
-              combinedTracks.push(...audioTracks);
+        if (includeAudio) {
+          try {
+            const AudioCtx =
+              window.AudioContext ||
+              (window as unknown as { webkitAudioContext?: typeof AudioContext })
+                .webkitAudioContext;
+            if (!audioCtx && AudioCtx) {
+              audioCtx = new AudioCtx();
             }
-            video.muted = false;
-          } else {
+            if (audioCtx) {
+              const source = audioCtx.createMediaElementSource(video);
+              const dest = audioCtx.createMediaStreamDestination();
+              source.connect(dest);
+              // Do NOT connect to audioCtx.destination so compression stays silent locally
+              const audioTracks = dest.stream.getAudioTracks();
+              if (audioTracks.length > 0) {
+                combinedTracks.push(...audioTracks);
+              }
+              video.muted = false;
+            } else {
+              video.muted = true;
+            }
+          } catch {
+            cleanupAudio();
             video.muted = true;
           }
-        } catch {
+        } else {
           cleanupAudio();
           video.muted = true;
         }
@@ -785,8 +810,8 @@ export default function AdminConsole({
         const stream = new MediaStream(combinedTracks);
         const recorder = new MediaRecorder(stream, {
           mimeType,
-          videoBitsPerSecond: 2_200_000,
-          audioBitsPerSecond: 128_000,
+          videoBitsPerSecond: 1_500_000,
+          ...(includeAudio ? { audioBitsPerSecond: 128_000 } : {}),
         });
         const chunks: BlobPart[] = [];
         recorder.ondataavailable = (ev) => {
@@ -795,7 +820,12 @@ export default function AdminConsole({
         recorder.onstop = () => {
           cleanupAudio();
           URL.revokeObjectURL(objUrl);
-          resolve(new Blob(chunks, { type: mimeType.split(";")[0] }));
+          const outBlob = new Blob(chunks, { type: mimeType.split(";")[0] });
+          if (outBlob.size === 0) {
+            reject(new Error("Empty compressed video"));
+          } else {
+            resolve(outBlob);
+          }
         };
         recorder.onerror = () => {
           cleanupAudio();
@@ -824,11 +854,24 @@ export default function AdminConsole({
         recorder.start(250);
         video.play().then(() => {
           requestAnimationFrame(drawFrame);
-        }).catch((err) => {
-          if (recorder.state !== "inactive") recorder.stop();
-          cleanupAudio();
-          URL.revokeObjectURL(objUrl);
-          reject(err);
+        }).catch(() => {
+          // If unmuted autoplay was blocked by browser policy, retry muted so upload never fails
+          if (!video.muted) {
+            video.muted = true;
+            video.play().then(() => {
+              requestAnimationFrame(drawFrame);
+            }).catch((err2) => {
+              if (recorder.state !== "inactive") recorder.stop();
+              cleanupAudio();
+              URL.revokeObjectURL(objUrl);
+              reject(err2);
+            });
+          } else {
+            if (recorder.state !== "inactive") recorder.stop();
+            cleanupAudio();
+            URL.revokeObjectURL(objUrl);
+            reject(new Error("Video playback failed"));
+          }
         });
       };
 
@@ -841,9 +884,11 @@ export default function AdminConsole({
   };
 
   const handlePopupMediaFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const inputEl = e.currentTarget;
     const file = e.target.files?.[0];
     if (!file || !settingsDraft) return;
     const isEn = lang === "en";
+    setVideoStatusMsg(null);
     const currPopup = settingsDraft.popupNotice || {
       enabled: false,
       title: "",
@@ -855,30 +900,118 @@ export default function AdminConsole({
       minReadSeconds: 5,
     };
 
-    if (file.type.startsWith("image/")) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const img = new Image();
-        img.onload = () => {
-          const maxW = 1000;
-          const scale = img.width > maxW ? maxW / img.width : 1;
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.round(img.width * scale);
-          canvas.height = Math.round(img.height * scale);
-          const ctx = canvas.getContext("2d");
-          ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const compressed = canvas.toDataURL("image/jpeg", 0.78);
-          setSettingsDraft({
-            ...settingsDraft,
-            popupNotice: { ...currPopup, mediaType: "image", mediaUrl: compressed },
-          });
-          notify("success", isEn ? "Image compressed & loaded! Click Save." : "圖片已壓縮載入！記得按「儲存彈出通知設定」。");
+    const isImage =
+      file.type.startsWith("image/") ||
+      /\.(jpg|jpeg|png|gif|webp|heic)$/i.test(file.name);
+    const isVideo =
+      file.type.startsWith("video/") ||
+      /\.(mp4|mov|m4v|webm|avi)$/i.test(file.name);
+
+    try {
+      if (isImage) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const maxW = 1000;
+            const scale = img.width > maxW ? maxW / img.width : 1;
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            const ctx = canvas.getContext("2d");
+            ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const compressed = canvas.toDataURL("image/jpeg", 0.78);
+            setSettingsDraft({
+              ...settingsDraft,
+              popupNotice: { ...currPopup, mediaType: "image", mediaUrl: compressed },
+            });
+            const msg = isEn
+              ? "Image compressed & loaded! Click Save."
+              : "圖片已壓縮載入！記得按「儲存彈出通知設定」。";
+            setVideoStatusMsg({ type: "success", text: msg });
+            notify("success", msg);
+          };
+          img.src = String(reader.result);
         };
-        img.src = String(reader.result);
-      };
-      reader.readAsDataURL(file);
-    } else if (file.type.startsWith("video/")) {
+        reader.readAsDataURL(file);
+        return;
+      }
+
+      if (!isVideo) {
+        const msg = isEn ? "Unsupported file type." : "僅支援圖片或影片檔案。";
+        setVideoStatusMsg({ type: "danger", text: msg });
+        notify("danger", msg);
+        return;
+      }
+
+      // Pre-warm AudioContext synchronously inside user gesture if audio is requested
+      let prewarmAudioCtx: AudioContext | null = null;
+      if (includeVideoAudio) {
+        try {
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext })
+              .webkitAudioContext;
+          if (AudioCtx) {
+            prewarmAudioCtx = new AudioCtx();
+            prewarmAudioCtx.resume().catch(() => {});
+          }
+        } catch {
+          prewarmAudioCtx = null;
+        }
+      }
+
+      let targetBlob: Blob = file;
+      const shouldCompress720p = file.size > 15 * 1024 * 1024 || !includeVideoAudio;
+
+      if (shouldCompress720p) {
+        setVideoCompressing(true);
+        setVideoProgress(0);
+        setVideoStatusMsg({
+          type: "info",
+          text: isEn
+            ? "Compressing video to 720p..."
+            : "正在將影片壓縮為 720p...",
+        });
+        try {
+          const compressed = await compressVideoInBrowser(
+            file,
+            includeVideoAudio,
+            prewarmAudioCtx,
+            (pct) => setVideoProgress(pct)
+          );
+          prewarmAudioCtx = null;
+          if (!includeVideoAudio || compressed.size < file.size) {
+            targetBlob = compressed;
+          }
+        } catch {
+          if (prewarmAudioCtx) {
+            prewarmAudioCtx.close().catch(() => {});
+            prewarmAudioCtx = null;
+          }
+          if (file.size > 48 * 1024 * 1024) {
+            const msg = isEn
+              ? "Auto-compression failed and video exceeds 48MB. Please trim it shorter or paste an MP4 URL."
+              : "此瀏覽器無法自動壓縮且影片超過 48MB，請稍微剪短或直接貼上 MP4 網址。";
+            setVideoStatusMsg({ type: "danger", text: msg });
+            notify("danger", msg);
+            return;
+          }
+        } finally {
+          setVideoCompressing(false);
+        }
+      } else if (prewarmAudioCtx) {
+        prewarmAudioCtx.close().catch(() => {});
+        prewarmAudioCtx = null;
+      }
+
       const rawExt = file.name.split(".").pop()?.toLowerCase() || "mp4";
+      const finalExt = targetBlob.type.includes("webm")
+        ? "webm"
+        : targetBlob.type.includes("mp4")
+          ? "mp4"
+          : rawExt;
+
       let uploadMeta: {
         useDirectStorage: boolean;
         signedUrl?: string;
@@ -889,7 +1022,7 @@ export default function AdminConsole({
         const metaRes = await fetch("/api/admin/media/upload-url", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ext: rawExt }),
+          body: JSON.stringify({ ext: finalExt }),
         });
         if (metaRes.ok) {
           uploadMeta = await metaRes.json();
@@ -899,40 +1032,20 @@ export default function AdminConsole({
       }
 
       if (uploadMeta.useDirectStorage && uploadMeta.signedUrl && uploadMeta.publicUrl) {
-        let targetBlob: Blob = file;
-        if (file.size > 15 * 1024 * 1024) {
-          setVideoCompressing(true);
-          setVideoProgress(0);
-          try {
-            const compressed = await compressVideoInBrowser(file, (pct) =>
-              setVideoProgress(pct)
-            );
-            targetBlob = compressed.size < file.size ? compressed : file;
-          } catch {
-            if (file.size > 48 * 1024 * 1024) {
-              notify(
-                "danger",
-                isEn
-                  ? "Auto-compression failed and video exceeds 48MB. Please trim it shorter or paste an MP4 URL."
-                  : "此瀏覽器無法自動壓縮且影片超過 48MB，請稍微剪短或直接貼上 MP4 網址。"
-              );
-              return;
-            }
-          } finally {
-            setVideoCompressing(false);
-          }
-        }
-
         if (targetBlob.size > 48 * 1024 * 1024) {
           const sizeMb = (targetBlob.size / (1024 * 1024)).toFixed(1);
-          notify(
-            "danger",
-            isEn
-              ? `Video is ${sizeMb}MB (limit 48MB). Please trim the video shorter or paste an MP4 URL.`
-              : `影片為 ${sizeMb}MB（上限 48MB），請稍微剪短或直接貼上 MP4 網址。`
-          );
+          const msg = isEn
+            ? `Video is ${sizeMb}MB (limit 48MB). Please trim the video shorter or paste an MP4 URL.`
+            : `影片為 ${sizeMb}MB（上限 48MB），請稍微剪短或直接貼上 MP4 網址。`;
+          setVideoStatusMsg({ type: "danger", text: msg });
+          notify("danger", msg);
           return;
         }
+
+        setVideoStatusMsg({
+          type: "info",
+          text: isEn ? "Uploading 720p video to cloud..." : "正在上傳 720p 影片至雲端...",
+        });
 
         try {
           const putRes = await fetch(uploadMeta.signedUrl, {
@@ -951,56 +1064,48 @@ export default function AdminConsole({
               mediaUrl: uploadMeta.publicUrl,
             },
           });
-          notify(
-            "success",
-            isEn
-              ? "HD video uploaded! Remember to click Save Popup Notice."
-              : "高畫質影片已上傳完成！記得按「儲存彈出通知設定」。"
-          );
+          const msg = isEn
+            ? "720p video uploaded! Remember to click Save Popup Notice."
+            : "720p 影片已上傳完成！記得按「儲存彈出通知設定」。";
+          setVideoStatusMsg({ type: "success", text: msg });
+          notify("success", msg);
         } catch {
-          notify(
-            "danger",
-            isEn
-              ? "Direct video upload failed. Please try again or paste an MP4 URL."
-              : "影片直傳失敗，請重試或直接貼上 MP4 網址。"
-          );
+          const msg = isEn
+            ? "Direct video upload failed. Please try again or paste an MP4 URL."
+            : "影片直傳失敗，請重試或直接貼上 MP4 網址。";
+          setVideoStatusMsg({ type: "danger", text: msg });
+          notify("danger", msg);
         }
         return;
       }
 
       // Fallback: local dev or no Supabase Storage configured -> base64 Data URL
-      let targetBlob: Blob = file;
-      if (file.size > 2.4 * 1024 * 1024) {
+      if (!shouldCompress720p && targetBlob.size > 2.4 * 1024 * 1024) {
         setVideoCompressing(true);
         setVideoProgress(0);
         try {
-          const compressed = await compressVideoInBrowser(file, (pct) =>
-            setVideoProgress(pct)
+          const compressed = await compressVideoInBrowser(
+            file,
+            includeVideoAudio,
+            null,
+            (pct) => setVideoProgress(pct)
           );
           targetBlob = compressed.size < file.size ? compressed : file;
-          if (targetBlob.size > 3.2 * 1024 * 1024) {
-            const sizeMb = (targetBlob.size / (1024 * 1024)).toFixed(1);
-            notify(
-              "danger",
-              isEn
-                ? `Compressed video is ${sizeMb}MB (limit 3.2MB). Please trim the video shorter or paste an MP4 URL.`
-                : `壓縮後影片為 ${sizeMb}MB（上限 3.2MB），請稍微剪短或直接貼上 MP4 網址。`
-            );
-            return;
-          }
         } catch {
-          if (file.size > 2.5 * 1024 * 1024) {
-            notify(
-              "danger",
-              isEn
-                ? "Auto-compression failed on this browser. Please use a video <= 2.5MB or paste an MP4 URL."
-                : "此瀏覽器無法自動壓縮影片，請改用 2.5MB 以內短片或貼上 MP4 網址。"
-            );
-            return;
-          }
+          // handled below by size check
         } finally {
           setVideoCompressing(false);
         }
+      }
+
+      if (targetBlob.size > 3.2 * 1024 * 1024) {
+        const sizeMb = (targetBlob.size / (1024 * 1024)).toFixed(1);
+        const msg = isEn
+          ? `Video is ${sizeMb}MB (local mode limit 3.2MB). Please trim shorter or paste an MP4 URL.`
+          : `影片為 ${sizeMb}MB（本地模式上限 3.2MB），請稍微剪短或直接貼上 MP4 網址。`;
+        setVideoStatusMsg({ type: "danger", text: msg });
+        notify("danger", msg);
+        return;
       }
 
       const reader = new FileReader();
@@ -1013,16 +1118,15 @@ export default function AdminConsole({
             mediaUrl: String(reader.result),
           },
         });
-        notify(
-          "success",
-          isEn
-            ? "Video ready! Remember to click Save Popup Notice."
-            : "影片已壓縮載入完成！記得按「儲存彈出通知設定」。"
-        );
+        const msg = isEn
+          ? "Video ready! Remember to click Save Popup Notice."
+          : "影片已壓縮載入完成！記得按「儲存彈出通知設定」。";
+        setVideoStatusMsg({ type: "success", text: msg });
+        notify("success", msg);
       };
       reader.readAsDataURL(targetBlob);
-    } else {
-      notify("danger", isEn ? "Unsupported file type." : "僅支援圖片或影片檔案。");
+    } finally {
+      if (inputEl) inputEl.value = "";
     }
   };
 
@@ -1936,11 +2040,47 @@ export default function AdminConsole({
                       disabled={videoCompressing}
                       onChange={handlePopupMediaFile}
                     />
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                        marginTop: 6,
+                        fontSize: "0.84rem",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={includeVideoAudio}
+                        disabled={videoCompressing}
+                        onChange={(e) => setIncludeVideoAudio(e.target.checked)}
+                      />
+                      {lang === "en"
+                        ? "Include audio when uploading/compressing video"
+                        : "上傳／壓縮影片時包含聲音"}
+                    </label>
                     {videoCompressing && (
                       <span className="helper-text" style={{ color: "var(--primary)", fontWeight: 600 }}>
                         {lang === "en"
-                          ? `🎬 Compressing video... ${videoProgress}%`
-                          : `🎬 影片較大，正在自動壓縮中... ${videoProgress}%`}
+                          ? `🎬 Compressing video (720p)... ${videoProgress}%`
+                          : `🎬 影片正在壓縮為 720p... ${videoProgress}%`}
+                      </span>
+                    )}
+                    {!videoCompressing && videoStatusMsg && (
+                      <span
+                        className="helper-text"
+                        style={{
+                          color:
+                            videoStatusMsg.type === "danger"
+                              ? "var(--danger, #dc2626)"
+                              : videoStatusMsg.type === "success"
+                                ? "var(--success, #16a34a)"
+                                : "var(--primary)",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {videoStatusMsg.text}
                       </span>
                     )}
                   </div>
