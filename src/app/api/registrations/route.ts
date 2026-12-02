@@ -18,9 +18,15 @@ export async function POST(req: NextRequest) {
     }
 
     const db = await readDb();
+    const isEn = db.settings.siteLang === "en";
+
     if (!isRegistrationCurrentlyOpen(db.settings)) {
       return NextResponse.json(
-        { error: "目前已超過登記時間或康樂股長已暫停登記" },
+        {
+          error: isEn
+            ? "Registration is currently closed or locked by the Sports Officer."
+            : "目前已超過登記時間或康樂股長已暫停登記",
+        },
         { status: 403 }
       );
     }
@@ -35,7 +41,11 @@ export async function POST(req: NextRequest) {
       numericId > endId
     ) {
       return NextResponse.json(
-        { error: `僅限本班學號 ${startId} ～ ${endId} 登記借球！` },
+        {
+          error: isEn
+            ? `Only student IDs between ${startId} and ${endId} are allowed.`
+            : `僅限本班學號 ${startId} ～ ${endId} 登記借球！`,
+        },
         { status: 400 }
       );
     }
@@ -45,7 +55,11 @@ export async function POST(req: NextRequest) {
     );
     if (banned.includes(studentId)) {
       return NextResponse.json(
-        { error: `學號 ${studentId} 已被康樂股長暫停借球資格，如有疑問請洽康樂股長。` },
+        {
+          error: isEn
+            ? `Student ID ${studentId} has been restricted from borrowing. Please contact the Sports Officer.`
+            : `學號 ${studentId} 已被康樂股長暫停借球資格，如有疑問請洽康樂股長。`,
+        },
         { status: 403 }
       );
     }
@@ -61,7 +75,11 @@ export async function POST(req: NextRequest) {
       if (n > 0) {
         if (n > ball.maxPerStudent) {
           return NextResponse.json(
-            { error: `「${ball.name}」每人最多只能登記 ${ball.maxPerStudent} ${ball.unit}` },
+            {
+              error: isEn
+                ? `Max ${ball.maxPerStudent} per student for ${ball.name}.`
+                : `「${ball.name}」每人最多只能登記 ${ball.maxPerStudent} ${ball.unit}`,
+            },
             { status: 400 }
           );
         }
@@ -72,7 +90,11 @@ export async function POST(req: NextRequest) {
 
     if (totalCount === 0) {
       return NextResponse.json(
-        { error: "請至少選擇一項要借的球類與數量" },
+        {
+          error: isEn
+            ? "Please select at least one item and quantity."
+            : "請至少選擇一項要借的球類與數量",
+        },
         { status: 400 }
       );
     }

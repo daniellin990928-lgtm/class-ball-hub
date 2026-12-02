@@ -356,6 +356,7 @@ export default function AdminConsole() {
 
   const copyBorrowList = () => {
     if (!data) return;
+    const isEn = lang === "en";
     const fixed = data.settings.fixedItems || {};
     const lines = data.ballTypes
       .map((b) => {
@@ -363,24 +364,36 @@ export default function AdminConsole() {
         const fQty = fixed[b.id] || 0;
         const total = sQty + fQty;
         if (total <= 0) return null;
+        const bName = translateBallName(b.name, lang);
+        const bUnit = translateUnit(b.unit, lang);
         if (fQty > 0) {
-          return `${b.emoji} ${b.name}：${total} ${b.unit}（固定 ${fQty} ＋ 同學 ${sQty}）`;
+          return isEn
+            ? `${b.emoji} ${bName}: ${total} ${bUnit} (Fixed ${fQty} + Students ${sQty})`
+            : `${b.emoji} ${bName}：${total} ${bUnit}（固定 ${fQty} ＋ 同學 ${sQty}）`;
         }
-        return `${b.emoji} ${b.name}：${total} ${b.unit}`;
+        return `${b.emoji} ${bName}: ${total} ${bUnit}`;
       })
       .filter(Boolean);
 
     if (lines.length === 0) {
-      notify("info", "目前沒有任何借球登記。");
+      notify("info", isEn ? "No equipment requests yet." : "目前沒有任何借球登記。");
       return;
     }
 
-    const text = `📋 ${data.settings.className} 借球總清單（${data.registrations.length} 人登記）\n${lines.join("\n")}`;
+    const text = isEn
+      ? `📋 ${translateClassName(data.settings.className, lang)} Borrow List (${data.registrations.length} students)\n${lines.join("\n")}`
+      : `📋 ${data.settings.className} 借球總清單（${data.registrations.length} 人登記）\n${lines.join("\n")}`;
     navigator.clipboard.writeText(text);
-    notify("success", "已複製本週借球總清單（含固定必借）！");
+    notify(
+      "success",
+      isEn
+        ? "Copied weekly borrow list (including fixed items)!"
+        : "已複製本週借球總清單（含固定必借）！"
+    );
   };
 
   const handleBorrowAndReset = async () => {
+    const isEn = lang === "en";
     const res = await fetch("/api/admin/borrow-reset", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -388,10 +401,15 @@ export default function AdminConsole() {
     });
     setShowResetConfirm(false);
     if (res.ok) {
-      notify("success", "✅ 已歸檔本週清單，並將所有同學登記洗掉重置為 0！");
+      notify(
+        "success",
+        isEn
+          ? "✅ Weekly list archived and all student registrations cleared to 0!"
+          : "✅ 已歸檔本週清單，並將所有同學登記洗掉重置為 0！"
+      );
       await loadAdminData();
     } else {
-      notify("danger", "重置失敗，請重試。");
+      notify("danger", isEn ? "Reset failed, please try again." : "重置失敗，請重試。");
     }
   };
 
@@ -420,6 +438,7 @@ export default function AdminConsole() {
   const handleBanStudent = async (targetId: string, alsoDeleteRegId?: string) => {
     const clean = targetId.trim().toUpperCase();
     if (!clean || !data) return;
+    const isEn = lang === "en";
     const nextList = Array.from(
       new Set([...(data.settings.bannedStudentIds || []), clean])
     );
@@ -436,12 +455,18 @@ export default function AdminConsole() {
       });
     }
     setBanInput("");
-    notify("info", `🚫 已將學號 ${clean} 加入黑名單（禁止借球）`);
+    notify(
+      "info",
+      isEn
+        ? `🚫 Student ID ${clean} has been banned from borrowing.`
+        : `🚫 已將學號 ${clean} 加入黑名單（禁止借球）`
+    );
     await loadAdminData();
   };
 
   const handleUnbanStudent = async (targetId: string) => {
     if (!data) return;
+    const isEn = lang === "en";
     const nextList = (data.settings.bannedStudentIds || []).filter(
       (id) => id !== targetId
     );
@@ -450,7 +475,10 @@ export default function AdminConsole() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ bannedStudentIds: nextList }),
     });
-    notify("success", `✅ 已解除學號 ${targetId} 的封鎖`);
+    notify(
+      "success",
+      isEn ? `✅ Unbanned student ID ${targetId}.` : `✅ 已解除學號 ${targetId} 的封鎖`
+    );
     await loadAdminData();
   };
 
@@ -469,13 +497,18 @@ export default function AdminConsole() {
     });
     const json = await res.json();
     if (!res.ok) {
-      notify("danger", json.error || "新增排程失敗");
+      notify("danger", json.error || (lang === "en" ? "Failed to add schedule" : "新增排程失敗"));
       return;
     }
     setSchedTitle("");
     setSchedNote("");
     setSchedItems({});
-    notify("success", "已新增預約排程！日期當天打開後台將會自動跳出提醒。");
+    notify(
+      "success",
+      lang === "en"
+        ? "Schedule added! An alert will pop up on the target date."
+        : "已新增預約排程！日期當天打開後台將會自動跳出提醒。"
+    );
     await loadAdminData();
   };
 
@@ -506,10 +539,10 @@ export default function AdminConsole() {
       body: JSON.stringify(settingsDraft),
     });
     if (res.ok) {
-      notify("success", "✅ 設定已儲存！");
+      notify("success", lang === "en" ? "✅ Settings saved!" : "✅ 設定已儲存！");
       await loadAdminData();
     } else {
-      notify("danger", "儲存設定失敗");
+      notify("danger", lang === "en" ? "Failed to save settings" : "儲存設定失敗");
     }
   };
 
@@ -533,9 +566,14 @@ export default function AdminConsole() {
       });
       const json = await res.json();
       if (!res.ok) {
-        notify("danger", json.error || "發送失敗");
+        notify("danger", json.error || (lang === "en" ? "Push failed" : "發送失敗"));
       } else {
-        notify("success", "🚀 已成功推播借球通知到 LINE 班級群組！");
+        notify(
+          "success",
+          lang === "en"
+            ? "🚀 Notification sent to LINE group!"
+            : "🚀 已成功推播借球通知到 LINE 班級群組！"
+        );
         await loadAdminData();
       }
     } finally {
@@ -555,7 +593,12 @@ export default function AdminConsole() {
       settingsDraft.lineMessageTemplate.replace("{deadline}", deadline) +
       `\n\n👉 立即用學號登記：\n${origin}`;
     navigator.clipboard.writeText(msg);
-    notify("success", "已複製 LINE 群組公告文案，可直接貼到群組！");
+    notify(
+      "success",
+      lang === "en"
+        ? "Copied announcement text!"
+        : "已複製 LINE 群組公告文案，可直接貼到群組！"
+    );
   };
 
   const handleAddBall = async (e: React.FormEvent) => {
@@ -572,7 +615,7 @@ export default function AdminConsole() {
     });
     if (res.ok) {
       setNewBallName("");
-      notify("success", "已新增球類項目");
+      notify("success", lang === "en" ? "Equipment item added" : "已新增球類項目");
       await loadAdminData();
     }
   };
@@ -593,10 +636,15 @@ export default function AdminConsole() {
       body: JSON.stringify({ fixedItems: fixedItemsDraft }),
     });
     if (res.ok) {
-      notify("success", "✅ 已更新「固定每堂課必借」數量！");
+      notify(
+        "success",
+        lang === "en"
+          ? "✅ Fixed per-class equipment updated!"
+          : "✅ 已更新「固定每堂課必借」數量！"
+      );
       await loadAdminData();
     } else {
-      notify("danger", "儲存失敗");
+      notify("danger", lang === "en" ? "Save failed" : "儲存失敗");
     }
   };
 

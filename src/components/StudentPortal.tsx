@@ -72,6 +72,7 @@ export default function StudentPortal() {
 
       if (lookupId) {
         setStudentId(lookupId);
+        const isEn = (json.settings.siteLang || "zh") === "en";
         if (json.myRegistration) {
           setHasExisting(true);
           setStudentName(json.myRegistration.studentName || "");
@@ -79,7 +80,9 @@ export default function StudentPortal() {
           setItems(json.myRegistration.items || {});
           setFeedback({
             type: "info",
-            text: `已載入學號 ${json.myRegistration.studentId} 目前的登記資料，您可以直接修改數量後重新送出，或取消登記。`,
+            text: isEn
+              ? `Loaded existing reservation for ${json.myRegistration.studentId}. You can update quantities or cancel below.`
+              : `已載入學號 ${json.myRegistration.studentId} 目前的登記資料，您可以直接修改數量後重新送出，或取消登記。`,
           });
         } else {
           setHasExisting(false);
@@ -87,16 +90,24 @@ export default function StudentPortal() {
           setNote("");
           setFeedback({
             type: "info",
-            text: `學號 ${lookupId.toUpperCase()} 本週尚未登記，請選擇需要的球類後送出。`,
+            text: isEn
+              ? `No reservation found for ${lookupId.toUpperCase()} this week. Select equipment below to submit.`
+              : `學號 ${lookupId.toUpperCase()} 本週尚未登記，請選擇需要的球類後送出。`,
           });
         }
       }
     } catch {
-      setFeedback({ type: "danger", text: "無法連線至伺服器，請重新整理。" });
+      setFeedback({
+        type: "danger",
+        text:
+          data?.settings.siteLang === "en"
+            ? "Unable to connect to server. Please refresh."
+            : "無法連線至伺服器，請重新整理。",
+      });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [data?.settings.siteLang]);
 
   useEffect(() => {
     const init = async () => {
@@ -123,9 +134,13 @@ export default function StudentPortal() {
   };
 
   const handleLookup = () => {
+    const isEn = data?.settings.siteLang === "en";
     const clean = studentId.trim().toUpperCase();
     if (!clean) {
-      setFeedback({ type: "danger", text: "請先輸入學號再查詢。" });
+      setFeedback({
+        type: "danger",
+        text: isEn ? "Please enter a Student ID first." : "請先輸入學號再查詢。",
+      });
       return;
     }
     setStudentId(clean);
@@ -135,13 +150,22 @@ export default function StudentPortal() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const isEn = data?.settings.siteLang === "en";
     const cleanId = studentId.trim().toUpperCase();
     if (!cleanId) {
-      setFeedback({ type: "danger", text: "請輸入學號！" });
+      setFeedback({
+        type: "danger",
+        text: isEn ? "Please enter your Student ID!" : "請輸入學號！",
+      });
       return;
     }
     if (totalSelected === 0) {
-      setFeedback({ type: "danger", text: "請至少選擇一項要借的球類。" });
+      setFeedback({
+        type: "danger",
+        text: isEn
+          ? "Please select at least one item."
+          : "請至少選擇一項要借的球類。",
+      });
       return;
     }
 
@@ -160,7 +184,10 @@ export default function StudentPortal() {
       });
       const json = await res.json();
       if (!res.ok) {
-        setFeedback({ type: "danger", text: json.error || "送出失敗" });
+        setFeedback({
+          type: "danger",
+          text: json.error || (isEn ? "Submission failed" : "送出失敗"),
+        });
         return;
       }
 
@@ -169,18 +196,28 @@ export default function StudentPortal() {
       setFeedback({
         type: "success",
         text: json.isUpdate
-          ? `✅ 已更新學號 ${cleanId} 的借球登記！`
-          : `✅ 登記成功！學號 ${cleanId} 已加入本週借球清單。`,
+          ? isEn
+            ? `✅ Updated reservation for ${cleanId}!`
+            : `✅ 已更新學號 ${cleanId} 的借球登記！`
+          : isEn
+            ? `✅ Reservation submitted for ${cleanId}!`
+            : `✅ 登記成功！學號 ${cleanId} 已加入本週借球清單。`,
       });
       await fetchState();
     } catch {
-      setFeedback({ type: "danger", text: "網路錯誤，請稍後再試。" });
+      setFeedback({
+        type: "danger",
+        text: isEn
+          ? "Network error, please try again."
+          : "網路錯誤，請稍後再試。",
+      });
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleCancelRegistration = async () => {
+    const isEn = data?.settings.siteLang === "en";
     const cleanId = studentId.trim().toUpperCase();
     if (!cleanId) return;
     setSubmitting(true);
@@ -192,7 +229,10 @@ export default function StudentPortal() {
       });
       const json = await res.json();
       if (!res.ok) {
-        setFeedback({ type: "danger", text: json.error || "取消失敗" });
+        setFeedback({
+          type: "danger",
+          text: json.error || (isEn ? "Cancellation failed" : "取消失敗"),
+        });
         return;
       }
       setHasExisting(false);
@@ -200,7 +240,9 @@ export default function StudentPortal() {
       setNote("");
       setFeedback({
         type: "info",
-        text: `已取消學號 ${cleanId} 的本週借球登記。`,
+        text: isEn
+          ? `Reservation cancelled for ${cleanId}.`
+          : `已取消學號 ${cleanId} 的本週借球登記。`,
       });
       await fetchState();
     } finally {
