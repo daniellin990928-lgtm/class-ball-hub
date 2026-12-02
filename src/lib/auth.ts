@@ -38,3 +38,32 @@ export async function isAdminAuthenticated(): Promise<boolean> {
 }
 
 export const ADMIN_COOKIE_NAME = COOKIE_NAME;
+export const CHALLENGE_COOKIE_NAME = "ball_webauthn_challenge";
+
+export function createChallengeToken(challenge: string): string {
+  const sig = crypto
+    .createHmac("sha256", getSecret())
+    .update(challenge)
+    .digest("hex");
+  return `${challenge}.${sig}`;
+}
+
+export function verifyChallengeToken(token: string | undefined): string | null {
+  if (!token) return null;
+  const lastDot = token.lastIndexOf(".");
+  if (lastDot === -1) return null;
+  const challenge = token.slice(0, lastDot);
+  const sig = token.slice(lastDot + 1);
+  const expected = crypto
+    .createHmac("sha256", getSecret())
+    .update(challenge)
+    .digest("hex");
+  try {
+    if (crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+      return challenge;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}

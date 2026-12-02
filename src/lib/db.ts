@@ -44,6 +44,7 @@ function createInitialState(): DatabaseState {
     registrations: [],
     scheduledEvents: [],
     archives: [],
+    passkeys: [],
     settings: DEFAULT_SETTINGS,
   };
 }
@@ -137,6 +138,7 @@ export async function readDb(): Promise<DatabaseState> {
         registrations: state.registrations ?? [],
         scheduledEvents: state.scheduledEvents ?? [],
         archives: state.archives ?? [],
+        passkeys: state.passkeys ?? [],
         settings: { ...DEFAULT_SETTINGS, ...(state.settings ?? {}) },
       };
     }
@@ -156,6 +158,7 @@ export async function readDb(): Promise<DatabaseState> {
       registrations: parsed.registrations ?? [],
       scheduledEvents: parsed.scheduledEvents ?? [],
       archives: parsed.archives ?? [],
+      passkeys: parsed.passkeys ?? [],
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
     };
   } catch {

@@ -23,6 +23,11 @@ export async function GET() {
 
   return NextResponse.json({
     ...db,
+    passkeys: (db.passkeys || []).map((pk) => ({
+      id: pk.id,
+      deviceName: pk.deviceName,
+      createdAt: pk.createdAt,
+    })),
     summary,
     todayDate: dateStr,
     todayEvents,

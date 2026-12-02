@@ -64,10 +64,20 @@ export interface AppSettings {
   bannedStudentIds: string[];
 }
 
+export interface PasskeyCredential {
+  id: string;
+  publicKey: string; // base64url
+  counter: number;
+  transports?: string[];
+  deviceName: string;
+  createdAt: string;
+}
+
 export interface DatabaseState {
   ballTypes: BallType[];
   registrations: Registration[];
   scheduledEvents: ScheduledEvent[];
   archives: BorrowArchive[];
+  passkeys: PasskeyCredential[];
   settings: AppSettings;
 }

@@ -10,7 +10,9 @@ import {
   Check,
   CheckCheck,
   Copy,
+  Globe,
   History,
+  KeyRound,
   Lock,
   LogOut,
   Pencil,
@@ -25,6 +27,11 @@ import {
   X,
 } from "lucide-react";
 import {
+  startAuthentication,
+  startRegistration,
+} from "@simplewebauthn/browser";
+import { ADMIN_I18N, AdminLang } from "@/lib/i18n";
+import {
   AppSettings,
   BallType,
   BorrowArchive,
@@ -38,6 +45,7 @@ interface AdminData {
   registrations: Registration[];
   scheduledEvents: ScheduledEvent[];
   archives: BorrowArchive[];
+  passkeys: Array<{ id: string; deviceName: string; createdAt: string }>;
   settings: AppSettings;
   summary: Record<string, number>;
   todayDate: string;
@@ -121,9 +129,25 @@ export default function AdminConsole() {
   const [fixedItemsDraft, setFixedItemsDraft] = useState<Record<string, number>>({});
   const [banInput, setBanInput] = useState("");
 
+  // Language & Passkey
+  const [lang, setLang] = useState<AdminLang>("zh");
+  const [hasPasskeys, setHasPasskeys] = useState(false);
+  const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const [deviceNameInput, setDeviceNameInput] = useState("我的裝置 (iPhone/Mac)");
+
   // Settings draft
   const [settingsDraft, setSettingsDraft] = useState<AppSettings | null>(null);
   const [pushingLine, setPushingLine] = useState(false);
+
+  const t = ADMIN_I18N[lang];
+
+  const toggleLang = () => {
+    const next: AdminLang = lang === "zh" ? "en" : "zh";
+    setLang(next);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("ball_admin_lang", next);
+    }
+  };
 
   const notify = (type: "success" | "danger" | "info", text: string) => {
     setToast({ type, text });
@@ -150,8 +174,19 @@ export default function AdminConsole() {
   useEffect(() => {
     let active = true;
     const init = async () => {
+      if (typeof window !== "undefined") {
+        const savedLang = window.localStorage.getItem("ball_admin_lang");
+        if (savedLang === "en" || savedLang === "zh") {
+          setLang(savedLang);
+        }
+      }
       if (active) {
         await loadAdminData();
+        const pkRes = await fetch("/api/admin/passkey/login", { cache: "no-store" });
+        if (pkRes.ok) {
+          const pkJson = await pkRes.json();
+          if (active) setHasPasskeys(Boolean(pkJson.hasPasskeys));
+        }
       }
     };
     void init();
@@ -180,6 +215,92 @@ export default function AdminConsole() {
     await fetch("/api/admin/auth", { method: "DELETE" });
     setAuthed(false);
     setData(null);
+  };
+
+  const handlePasskeyLogin = async () => {
+    setAuthError("");
+    setPasskeyLoading(true);
+    try {
+      const optRes = await fetch("/api/admin/passkey/login", { cache: "no-store" });
+      const optJson = await optRes.json();
+      if (!optJson.hasPasskeys || !optJson.options) {
+        setAuthError(t.passkeyNotBound);
+        return;
+      }
+      const assertion = await startAuthentication({ optionsJSON: optJson.options });
+      const verifyRes = await fetch("/api/admin/passkey/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ response: assertion }),
+      });
+      if (!verifyRes.ok) {
+        const err = await verifyRes.json().catch(() => ({}));
+        setAuthError(err.error || "密碼金鑰驗證失敗");
+        return;
+      }
+      await loadAdminData();
+    } catch (err) {
+      console.error(err);
+      setAuthError(
+        lang === "zh"
+          ? "已取消密碼金鑰驗證或裝置不支援"
+          : "Passkey authentication cancelled or unsupported"
+      );
+    } finally {
+      setPasskeyLoading(false);
+    }
+  };
+
+  const handleRegisterPasskey = async () => {
+    setPasskeyLoading(true);
+    try {
+      const optRes = await fetch("/api/admin/passkey/register", { cache: "no-store" });
+      if (!optRes.ok) {
+        notify("danger", "無法取得密碼金鑰設定");
+        return;
+      }
+      const options = await optRes.json();
+      const attResp = await startRegistration({ optionsJSON: options });
+      const verifyRes = await fetch("/api/admin/passkey/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          response: attResp,
+          deviceName: deviceNameInput || "我的裝置",
+        }),
+      });
+      if (!verifyRes.ok) {
+        const err = await verifyRes.json().catch(() => ({}));
+        notify("danger", err.error || "綁定失敗");
+        return;
+      }
+      setHasPasskeys(true);
+      notify(
+        "success",
+        lang === "zh"
+          ? "🔑 已成功綁定密碼金鑰！下次可直接用 Face ID / 指紋登入。"
+          : "🔑 Passkey bound! You can now sign in with biometrics."
+      );
+      await loadAdminData();
+    } catch (err) {
+      console.error(err);
+      notify(
+        "info",
+        lang === "zh" ? "已取消綁定密碼金鑰" : "Passkey registration cancelled"
+      );
+    } finally {
+      setPasskeyLoading(false);
+    }
+  };
+
+  const handleDeletePasskey = async (id: string) => {
+    await fetch("/api/admin/passkey/register", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    notify("info", lang === "zh" ? "已移除密碼金鑰" : "Passkey removed");
+    await loadAdminData();
   };
 
   const ballMap = useMemo(
@@ -475,7 +596,7 @@ export default function AdminConsole() {
     return (
       <div className="page-shell">
         <div className="container" style={{ textAlign: "center", paddingTop: 80 }}>
-          <p className="helper-text">驗證管理員權限中...</p>
+          <p className="helper-text">{t.verifying}</p>
         </div>
       </div>
     );
@@ -485,8 +606,18 @@ export default function AdminConsole() {
   if (!authed) {
     return (
       <div className="page-shell">
-        <div className="container" style={{ maxWidth: 420, paddingTop: 72 }}>
+        <div className="container" style={{ maxWidth: 420, paddingTop: 64 }}>
           <div className="card">
+            <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 6 }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={toggleLang}
+                title="Switch Language"
+              >
+                <Globe size={15} /> {t.langToggle}
+              </button>
+            </div>
             <div style={{ textAlign: "center", marginBottom: 18 }}>
               <div
                 className="brand-icon"
@@ -494,9 +625,9 @@ export default function AdminConsole() {
               >
                 <Lock size={22} />
               </div>
-              <h1 style={{ fontSize: 20, fontWeight: 800 }}>康樂股長管理後台</h1>
+              <h1 style={{ fontSize: 20, fontWeight: 800 }}>{t.adminTitle}</h1>
               <p className="helper-text" style={{ marginTop: 4 }}>
-                請輸入管理密碼（預設為 <code>1234</code>）
+                {t.passwordHint}
               </p>
             </div>
 
@@ -510,24 +641,44 @@ export default function AdminConsole() {
               <input
                 type="password"
                 className="input"
-                placeholder="輸入管理密碼"
+                placeholder={t.passwordPlaceholder}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoFocus
                 required
               />
               <button type="submit" className="btn btn-primary btn-lg">
-                登入後台
+                {t.loginBtn}
               </button>
+            </form>
+
+            <div className="divider" />
+
+            <div className="field" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-lg"
+                onClick={handlePasskeyLogin}
+                disabled={passkeyLoading || !hasPasskeys}
+                style={{ width: "100%" }}
+              >
+                <KeyRound size={17} />
+                {passkeyLoading ? "..." : t.passkeyLoginBtn}
+              </button>
+              {!hasPasskeys && (
+                <p className="helper-text" style={{ textAlign: "center" }}>
+                  {t.passkeyNotBound}
+                </p>
+              )}
               <Link
                 href="/"
                 className="btn btn-ghost"
-                style={{ justifyContent: "center" }}
+                style={{ justifyContent: "center", marginTop: 4 }}
               >
                 <ArrowLeft size={16} />
-                返回同學登記頁
+                {t.backToStudent}
               </Link>
-            </form>
+            </div>
           </div>
         </div>
       </div>
@@ -550,12 +701,12 @@ export default function AdminConsole() {
               <Trophy size={20} />
             </div>
             <div>
-              <div className="brand-title">康樂股長控制台</div>
+              <div className="brand-title">{t.consoleTitle}</div>
               <div className="brand-sub">{data.settings.className}</div>
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <button
               type="button"
               onClick={handleToggleOpenNow}
@@ -563,17 +714,25 @@ export default function AdminConsole() {
               style={{ cursor: "pointer" }}
               title="點擊切換開放/暫停登記"
             >
-              {data.isCurrentlyOpen ? "● 登記開放中" : "● 已暫停登記"}
+              {data.isCurrentlyOpen ? t.openBadge : t.closedBadge}
+            </button>
+            <button
+              type="button"
+              onClick={toggleLang}
+              className="btn btn-secondary btn-sm"
+              title="Switch 中文 / English"
+            >
+              <Globe size={14} /> {t.langToggle}
             </button>
             <Link href="/" className="btn btn-secondary btn-sm">
               <ArrowLeft size={15} />
-              前台
+              {t.frontendBtn}
             </Link>
             <button
               type="button"
               onClick={handleLogout}
               className="btn btn-ghost btn-sm"
-              title="登出"
+              title={t.logoutBtn}
             >
               <LogOut size={15} />
             </button>
@@ -632,14 +791,14 @@ export default function AdminConsole() {
             <Lock size={18} style={{ flexShrink: 0, marginTop: 2 }} />
             <div style={{ flex: 1, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <span>
-                <strong>系統目前已手動鎖定：</strong>同學前台目前無法新增、修改或取消借球登記。
+                <strong>{t.lockedBannerTitle}</strong> {t.lockedBannerDesc}
               </span>
               <button
                 type="button"
                 className="btn btn-success btn-sm"
                 onClick={handleToggleOpenNow}
               >
-                <Unlock size={14} /> 解除鎖定（開放登記）
+                <Unlock size={14} /> {t.unlockBtn}
               </button>
             </div>
           </div>
@@ -651,28 +810,28 @@ export default function AdminConsole() {
             className={`tab-btn ${tab === "overview" ? "active" : ""}`}
             onClick={() => setTab("overview")}
           >
-            📊 本週借球總覽 ({data.registrations.length})
+            📊 {t.tabOverview} ({data.registrations.length})
           </button>
           <button
             type="button"
             className={`tab-btn ${tab === "schedules" ? "active" : ""}`}
             onClick={() => setTab("schedules")}
           >
-            <CalendarPlus size={16} /> 預約排程 ({data.scheduledEvents.filter((e) => !e.isCompleted).length})
+            <CalendarPlus size={16} /> {t.tabSchedules} ({data.scheduledEvents.filter((e) => !e.isCompleted).length})
           </button>
           <button
             type="button"
             className={`tab-btn ${tab === "line" ? "active" : ""}`}
             onClick={() => setTab("line")}
           >
-            <Bell size={16} /> 群組通知 / iPhone 捷徑
+            <Bell size={16} /> {t.tabLine}
           </button>
           <button
             type="button"
             className={`tab-btn ${tab === "balls" ? "active" : ""}`}
             onClick={() => setTab("balls")}
           >
-            <Settings2 size={16} /> 球類與歷史歸檔
+            <Settings2 size={16} /> {t.tabBalls}
           </button>
         </div>
 
@@ -681,7 +840,7 @@ export default function AdminConsole() {
           <>
             <section className="card">
               <div className="card-header">
-                <h1 className="card-title">本週需借球總數</h1>
+                <h1 className="card-title">{t.weeklyTotalTitle}</h1>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <button
                     type="button"
@@ -690,11 +849,11 @@ export default function AdminConsole() {
                   >
                     {data.settings.isOpen ? (
                       <>
-                        <Lock size={15} /> 暫停借球（鎖系統）
+                        <Lock size={15} /> {t.lockSystemBtn}
                       </>
                     ) : (
                       <>
-                        <Unlock size={15} /> 開放借球（解鎖）
+                        <Unlock size={15} /> {t.unlockSystemBtn}
                       </>
                     )}
                   </button>
@@ -703,14 +862,14 @@ export default function AdminConsole() {
                     className="btn btn-secondary btn-sm"
                     onClick={copyBorrowList}
                   >
-                    <Copy size={15} /> 複製借球清單
+                    <Copy size={15} /> {t.copyListBtn}
                   </button>
                   <button
                     type="button"
                     className="btn btn-danger btn-sm"
                     onClick={() => setShowResetConfirm(true)}
                   >
-                    <RotateCcw size={15} /> 確認借球並洗掉紀錄
+                    <RotateCcw size={15} /> {t.resetBtn}
                   </button>
                 </div>
               </div>
@@ -748,17 +907,17 @@ export default function AdminConsole() {
 
             <section className="card">
               <div className="card-header">
-                <h2 className="card-title">🔒 固定每堂課必借設定（常駐保留）</h2>
+                <h2 className="card-title">🔒 {t.fixedSectionTitle}</h2>
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
                   onClick={handleSaveFixedItems}
                 >
-                  <Check size={15} /> 儲存固定借球
+                  <Check size={15} /> {t.saveFixedBtn}
                 </button>
               </div>
               <p className="helper-text" style={{ marginBottom: 12 }}>
-                設定每堂課固定要借的基本球數（例如：固定每堂課 4 顆籃球）。即使按「洗掉紀錄」清空同學名單，這裡的固定數量依然會保留，同學前台也會看到已被預約的數量！
+                {t.fixedDesc}
               </p>
               <div className="ball-grid">
                 {data.ballTypes
@@ -813,7 +972,7 @@ export default function AdminConsole() {
             <section className="card">
               <div className="card-header">
                 <h2 className="card-title">
-                  同學登記明細（{data.registrations.length} 人）
+                  {t.studentRegTitle} ({data.registrations.length})
                 </h2>
                 {data.registrations.length > 0 && (
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -822,14 +981,14 @@ export default function AdminConsole() {
                       className="btn btn-secondary btn-sm"
                       onClick={() => handleRegStatus("borrowed", undefined, true)}
                     >
-                      全部標記已借出
+                      {t.markAllBorrowed}
                     </button>
                     <button
                       type="button"
                       className="btn btn-success btn-sm"
                       onClick={() => handleRegStatus("returned", undefined, true)}
                     >
-                      <CheckCheck size={14} /> 全部標記已歸還
+                      <CheckCheck size={14} /> {t.markAllReturned}
                     </button>
                   </div>
                 )}
@@ -1845,6 +2004,71 @@ export default function AdminConsole() {
                   );
                 })}
               </div>
+            </section>
+
+            <section className="card">
+              <div className="card-header">
+                <h2 className="card-title">{t.passkeyTitle}</h2>
+              </div>
+              <p className="helper-text" style={{ marginBottom: 12 }}>
+                {t.passkeyDesc}
+              </p>
+
+              <div
+                style={{
+                  display: "flex",
+                  gap: 8,
+                  flexWrap: "wrap",
+                  marginBottom: 14,
+                }}
+              >
+                <input
+                  className="input"
+                  style={{ flex: 1, minWidth: 180 }}
+                  value={deviceNameInput}
+                  onChange={(e) => setDeviceNameInput(e.target.value)}
+                  placeholder={t.passkeyDevicePlaceholder}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleRegisterPasskey}
+                  disabled={passkeyLoading}
+                >
+                  <KeyRound size={16} />
+                  {passkeyLoading ? "..." : t.bindPasskeyBtn}
+                </button>
+              </div>
+
+              {(data.passkeys || []).length === 0 ? (
+                <p className="helper-text">{t.noPasskeys}</p>
+              ) : (
+                <div className="reg-list">
+                  {(data.passkeys || []).map((pk) => (
+                    <div key={pk.id} className="reg-row">
+                      <div className="reg-info">
+                        <div className="reg-student">
+                          <KeyRound size={15} color="var(--primary)" />
+                          <span>{pk.deviceName}</span>
+                        </div>
+                        <div className="reg-note">
+                          {new Date(pk.createdAt).toLocaleString("zh-TW", {
+                            timeZone: "Asia/Taipei",
+                          })}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ color: "var(--danger)" }}
+                        onClick={() => handleDeletePasskey(pk.id)}
+                      >
+                        <Trash2 size={14} /> {t.removePasskeyBtn}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
 
             <section className="card">
