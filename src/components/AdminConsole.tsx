@@ -722,7 +722,7 @@ export default function AdminConsole({
       video.src = objUrl;
 
       video.onloadedmetadata = () => {
-        const maxW = 420;
+        const maxW = 720;
         const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
         const w = Math.max(2, Math.floor((video.videoWidth * scale) / 2) * 2);
         const h = Math.max(2, Math.floor((video.videoHeight * scale) / 2) * 2);
@@ -737,10 +737,10 @@ export default function AdminConsole({
           return;
         }
 
-        const stream = canvas.captureStream(18);
+        const stream = canvas.captureStream(24);
         const recorder = new MediaRecorder(stream, {
           mimeType,
-          videoBitsPerSecond: 450_000,
+          videoBitsPerSecond: 1_500_000,
         });
         const chunks: BlobPart[] = [];
         recorder.ondataavailable = (ev) => {
@@ -824,6 +824,97 @@ export default function AdminConsole({
       };
       reader.readAsDataURL(file);
     } else if (file.type.startsWith("video/")) {
+      const rawExt = file.name.split(".").pop()?.toLowerCase() || "mp4";
+      let uploadMeta: {
+        useDirectStorage: boolean;
+        signedUrl?: string;
+        publicUrl?: string;
+      } = { useDirectStorage: false };
+
+      try {
+        const metaRes = await fetch("/api/admin/media/upload-url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ext: rawExt }),
+        });
+        if (metaRes.ok) {
+          uploadMeta = await metaRes.json();
+        }
+      } catch {
+        // Fallback to base64 flow if endpoint unreachable
+      }
+
+      if (uploadMeta.useDirectStorage && uploadMeta.signedUrl && uploadMeta.publicUrl) {
+        let targetBlob: Blob = file;
+        if (file.size > 15 * 1024 * 1024) {
+          setVideoCompressing(true);
+          setVideoProgress(0);
+          try {
+            const compressed = await compressVideoInBrowser(file, (pct) =>
+              setVideoProgress(pct)
+            );
+            targetBlob = compressed.size < file.size ? compressed : file;
+          } catch {
+            if (file.size > 48 * 1024 * 1024) {
+              notify(
+                "danger",
+                isEn
+                  ? "Auto-compression failed and video exceeds 48MB. Please trim it shorter or paste an MP4 URL."
+                  : "此瀏覽器無法自動壓縮且影片超過 48MB，請稍微剪短或直接貼上 MP4 網址。"
+              );
+              return;
+            }
+          } finally {
+            setVideoCompressing(false);
+          }
+        }
+
+        if (targetBlob.size > 48 * 1024 * 1024) {
+          const sizeMb = (targetBlob.size / (1024 * 1024)).toFixed(1);
+          notify(
+            "danger",
+            isEn
+              ? `Video is ${sizeMb}MB (limit 48MB). Please trim the video shorter or paste an MP4 URL.`
+              : `影片為 ${sizeMb}MB（上限 48MB），請稍微剪短或直接貼上 MP4 網址。`
+          );
+          return;
+        }
+
+        try {
+          const putRes = await fetch(uploadMeta.signedUrl, {
+            method: "PUT",
+            headers: { "Content-Type": targetBlob.type || "video/mp4" },
+            body: targetBlob,
+          });
+          if (!putRes.ok) {
+            throw new Error(`Upload failed (${putRes.status})`);
+          }
+          setSettingsDraft({
+            ...settingsDraft,
+            popupNotice: {
+              ...currPopup,
+              mediaType: "video",
+              mediaUrl: uploadMeta.publicUrl,
+            },
+          });
+          notify(
+            "success",
+            isEn
+              ? "HD video uploaded! Remember to click Save Popup Notice."
+              : "高畫質影片已上傳完成！記得按「儲存彈出通知設定」。"
+          );
+        } catch {
+          notify(
+            "danger",
+            isEn
+              ? "Direct video upload failed. Please try again or paste an MP4 URL."
+              : "影片直傳失敗，請重試或直接貼上 MP4 網址。"
+          );
+        }
+        return;
+      }
+
+      // Fallback: local dev or no Supabase Storage configured -> base64 Data URL
       let targetBlob: Blob = file;
       if (file.size > 2.4 * 1024 * 1024) {
         setVideoCompressing(true);

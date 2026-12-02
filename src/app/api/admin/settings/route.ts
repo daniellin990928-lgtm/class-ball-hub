@@ -10,6 +10,8 @@ export async function PATCH(req: NextRequest) {
   const body = await req.json();
   const db = await readDb();
 
+  const prevMediaUrl = db.settings.popupNotice?.mediaUrl || "";
+
   db.settings = {
     ...db.settings,
     ...(body.className !== undefined ? { className: String(body.className).trim() } : {}),
@@ -96,5 +98,26 @@ export async function PATCH(req: NextRequest) {
   };
 
   await writeDb(db);
+
+  // Clean up old file from Supabase Storage if replaced or removed
+  const nextMediaUrl = db.settings.popupNotice?.mediaUrl || "";
+  if (prevMediaUrl && prevMediaUrl !== nextMediaUrl && prevMediaUrl.includes("/popup-media/")) {
+    const sbUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const sbKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (sbUrl && sbKey) {
+      try {
+        const { createClient } = await import("@supabase/supabase-js");
+        const supabase = createClient(sbUrl, sbKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const oldName = prevMediaUrl.split("/popup-media/")[1]?.split("?")[0];
+        if (oldName) {
+          await supabase.storage.from("popup-media").remove([oldName]);
+        }
+      } catch {
+        // Best-effort cleanup
+      }
+    }
+  }
   return NextResponse.json({ ok: true, settings: db.settings });
 }
