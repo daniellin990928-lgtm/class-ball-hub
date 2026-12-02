@@ -337,6 +337,16 @@ export default function AdminConsole({
 
   const handleRegisterPasskey = async () => {
     setPasskeyMsg(null);
+    if ((data?.passkeys || []).length > 0) {
+      setPasskeyMsg({
+        type: "danger",
+        text:
+          lang === "zh"
+            ? "目前已存在一組密碼金鑰，請先刪除舊的密碼金鑰後才能建立新的。"
+            : "A Passkey is already bound. Please delete the existing Passkey before creating a new one.",
+      });
+      return;
+    }
     if (typeof window === "undefined" || !window.PublicKeyCredential) {
       setPasskeyMsg({
         type: "danger",
@@ -354,7 +364,7 @@ export default function AdminConsole({
         const err = await optRes.json().catch(() => ({}));
         setPasskeyMsg({
           type: "danger",
-          text: err.error || "無法取得密碼金鑰設定",
+          text: err.error || (lang === "zh" ? "無法取得密碼金鑰設定" : "Failed to get Passkey options"),
         });
         return;
       }
@@ -372,7 +382,7 @@ export default function AdminConsole({
         const err = await verifyRes.json().catch(() => ({}));
         setPasskeyMsg({
           type: "danger",
-          text: err.error || "綁定失敗",
+          text: err.error || (lang === "zh" ? "綁定失敗" : "Registration failed"),
         });
         return;
       }
@@ -405,6 +415,9 @@ export default function AdminConsole({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id }),
     });
+    setPasskeyMsg(null);
+    const remaining = (data?.passkeys || []).filter((pk) => pk.id !== id);
+    if (remaining.length === 0) setHasPasskeys(false);
     notify("info", lang === "zh" ? "已移除密碼金鑰" : "Passkey removed");
     await loadAdminData();
   };
@@ -3108,6 +3121,16 @@ export default function AdminConsole({
                 </div>
               )}
 
+              {(data.passkeys || []).length > 0 && (
+                <div className="banner info" style={{ marginBottom: 12 }}>
+                  <span>
+                    {lang === "en"
+                      ? "Only one Passkey can be active at a time. Delete the existing Passkey below before binding a new one."
+                      : "系統限制同時只能存在一組密碼金鑰。如需綁定新的密碼金鑰，請先刪除下方現有的一組。"}
+                  </span>
+                </div>
+              )}
+
               <div
                 style={{
                   display: "flex",
@@ -3122,12 +3145,13 @@ export default function AdminConsole({
                   value={deviceNameInput}
                   onChange={(e) => setDeviceNameInput(e.target.value)}
                   placeholder={t.passkeyDevicePlaceholder}
+                  disabled={(data.passkeys || []).length > 0}
                 />
                 <button
                   type="button"
                   className="btn btn-primary"
                   onClick={handleRegisterPasskey}
-                  disabled={passkeyLoading}
+                  disabled={passkeyLoading || (data.passkeys || []).length > 0}
                 >
                   <KeyRound size={16} />
                   {passkeyLoading ? "..." : t.bindPasskeyBtn}

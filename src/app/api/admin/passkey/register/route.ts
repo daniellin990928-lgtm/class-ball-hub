@@ -33,6 +33,12 @@ export async function GET(req: NextRequest) {
   }
 
   const db = await readDb();
+  if ((db.passkeys || []).length > 0) {
+    return NextResponse.json(
+      { error: "目前已有一組密碼金鑰，請先刪除舊的金鑰後再建立新的 (Only one Passkey allowed; delete existing first)" },
+      { status: 409 }
+    );
+  }
   const { rpID } = getRpInfo(req);
 
   const options = await generateRegistrationOptions({
@@ -100,6 +106,12 @@ export async function POST(req: NextRequest) {
   const { credential } = verification.registrationInfo;
   const db = await readDb();
   db.passkeys = db.passkeys || [];
+  if (db.passkeys.length > 0) {
+    return NextResponse.json(
+      { error: "目前已有一組密碼金鑰，請先刪除舊的金鑰後再建立新的 (Only one Passkey allowed; delete existing first)" },
+      { status: 409 }
+    );
+  }
   db.passkeys.push({
     id: credential.id,
     publicKey: Buffer.from(credential.publicKey).toString("base64url"),
