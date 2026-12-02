@@ -722,7 +722,7 @@ export default function AdminConsole({
       video.src = objUrl;
 
       video.onloadedmetadata = () => {
-        const maxW = 480;
+        const maxW = 360;
         const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
         const w = Math.max(2, Math.floor((video.videoWidth * scale) / 2) * 2);
         const h = Math.max(2, Math.floor((video.videoHeight * scale) / 2) * 2);
@@ -737,10 +737,10 @@ export default function AdminConsole({
           return;
         }
 
-        const stream = canvas.captureStream(24);
+        const stream = canvas.captureStream(20);
         const recorder = new MediaRecorder(stream, {
           mimeType,
-          videoBitsPerSecond: 600_000,
+          videoBitsPerSecond: 350_000,
         });
         const chunks: BlobPart[] = [];
         recorder.ondataavailable = (ev) => {
@@ -806,32 +806,33 @@ export default function AdminConsole({
       reader.onload = () => {
         const img = new Image();
         img.onload = () => {
-          const maxW = 1200;
+          const maxW = 800;
           const scale = img.width > maxW ? maxW / img.width : 1;
           const canvas = document.createElement("canvas");
           canvas.width = Math.round(img.width * scale);
           canvas.height = Math.round(img.height * scale);
           const ctx = canvas.getContext("2d");
           ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const compressed = canvas.toDataURL("image/jpeg", 0.8);
+          const compressed = canvas.toDataURL("image/jpeg", 0.68);
           setSettingsDraft({
             ...settingsDraft,
             popupNotice: { ...currPopup, mediaType: "image", mediaUrl: compressed },
           });
-          notify("success", isEn ? "Image loaded! Remember to click Save." : "圖片已載入！記得按「儲存彈出通知」。");
+          notify("success", isEn ? "Image compressed & loaded! Click Save." : "圖片已壓縮載入！記得按「儲存彈出通知設定」。");
         };
         img.src = String(reader.result);
       };
       reader.readAsDataURL(file);
     } else if (file.type.startsWith("video/")) {
       let targetBlob: Blob = file;
-      if (file.size > 2.5 * 1024 * 1024) {
+      if (file.size > 400 * 1024) {
         setVideoCompressing(true);
         setVideoProgress(0);
         try {
-          targetBlob = await compressVideoInBrowser(file, (pct) =>
+          const compressed = await compressVideoInBrowser(file, (pct) =>
             setVideoProgress(pct)
           );
+          targetBlob = compressed.size < file.size ? compressed : file;
           if (targetBlob.size > 2.8 * 1024 * 1024) {
             notify(
               "danger",
@@ -842,13 +843,15 @@ export default function AdminConsole({
             return;
           }
         } catch {
-          notify(
-            "danger",
-            isEn
-              ? "Auto-compression failed on this browser. Please use a video <= 2.5MB or paste an MP4 URL."
-              : "此瀏覽器無法自動壓縮影片，請改用 2.5MB 以內短片或貼上 MP4 網址。"
-          );
-          return;
+          if (file.size > 2.5 * 1024 * 1024) {
+            notify(
+              "danger",
+              isEn
+                ? "Auto-compression failed on this browser. Please use a video <= 2.5MB or paste an MP4 URL."
+                : "此瀏覽器無法自動壓縮影片，請改用 2.5MB 以內短片或貼上 MP4 網址。"
+            );
+            return;
+          }
         } finally {
           setVideoCompressing(false);
         }
@@ -1826,7 +1829,52 @@ export default function AdminConsole({
                 </div>
 
                 {pn.mediaUrl && (
-                  <div style={{ marginBottom: 14 }}>
+                  <div
+                    style={{
+                      marginBottom: 14,
+                      padding: 10,
+                      borderRadius: "var(--radius-md)",
+                      border: "1px solid var(--border)",
+                      background: "var(--surface-muted)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        marginBottom: 8,
+                      }}
+                    >
+                      <span className="helper-text">
+                        {pn.mediaUrl.startsWith("data:")
+                          ? lang === "en"
+                            ? `Compressed size: ~${Math.round((pn.mediaUrl.length * 0.75) / 1024)} KB`
+                            : `已壓縮大小：約 ${Math.round((pn.mediaUrl.length * 0.75) / 1024)} KB`
+                          : lang === "en"
+                            ? "External media URL"
+                            : "外部媒體網址"}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={() => {
+                          updatePopup({
+                            mediaUrl: "",
+                            mediaType: "none",
+                            requireVideoEnd: false,
+                          });
+                          const fileInput = document.getElementById("popupFile") as HTMLInputElement | null;
+                          if (fileInput) fileInput.value = "";
+                        }}
+                      >
+                        <X size={14} />{" "}
+                        {lang === "en"
+                          ? "Remove Media (Text Only)"
+                          : "✕ 移除圖片／影片（改回純文字）"}
+                      </button>
+                    </div>
                     {pn.mediaType === "image" ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img

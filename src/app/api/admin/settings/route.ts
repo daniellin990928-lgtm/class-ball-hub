@@ -80,7 +80,10 @@ export async function PATCH(req: NextRequest) {
               body.popupNotice.mediaType === "video"
                 ? body.popupNotice.mediaType
                 : "none",
-            mediaUrl: String(body.popupNotice.mediaUrl || "").trim(),
+            mediaUrl:
+              body.popupNotice.mediaType === "none"
+                ? ""
+                : String(body.popupNotice.mediaUrl || "").trim(),
             requireCompletion: Boolean(body.popupNotice.requireCompletion),
             requireVideoEnd: Boolean(body.popupNotice.requireVideoEnd),
             minReadSeconds: Math.max(
