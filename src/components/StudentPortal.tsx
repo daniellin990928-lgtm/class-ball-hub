@@ -10,6 +10,8 @@ import {
   Settings,
   Trash2,
   AlertCircle,
+  Pause,
+  Play,
   Volume2,
   VolumeX,
   X,
@@ -104,6 +106,10 @@ export default function StudentPortal() {
   const [videoError, setVideoError] = useState(false);
   const [videoMuted, setVideoMuted] = useState(false);
   const popupVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const [videoTime, setVideoTime] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(0);
+  const maxWatchedTimeRef = useRef(0);
 
   const fetchState = useCallback(async (lookupId?: string) => {
     try {
@@ -789,11 +795,62 @@ export default function StudentPortal() {
                       <video
                         ref={popupVideoRef}
                         src={videoBlobUrl || pn.mediaUrl}
-                        controls
+                        controls={!needVideo}
+                        controlsList={needVideo ? "nodownload noplaybackrate" : undefined}
+                        disablePictureInPicture={needVideo}
                         playsInline
                         muted={videoMuted}
                         preload="auto"
-                        onEnded={() => setVideoEnded(true)}
+                        onClick={() => {
+                          if (!needVideo || !popupVideoRef.current) return;
+                          if (popupVideoRef.current.paused) {
+                            void popupVideoRef.current.play().catch(() => {});
+                          } else {
+                            popupVideoRef.current.pause();
+                          }
+                        }}
+                        onLoadedMetadata={(e) => {
+                          setVideoDuration(e.currentTarget.duration || 0);
+                        }}
+                        onPlay={() => setVideoPlaying(true)}
+                        onPause={() => setVideoPlaying(false)}
+                        onRateChange={(e) => {
+                          if (needVideo && e.currentTarget.playbackRate !== 1) {
+                            e.currentTarget.playbackRate = 1;
+                          }
+                        }}
+                        onSeeking={(e) => {
+                          if (
+                            needVideo &&
+                            e.currentTarget.currentTime > maxWatchedTimeRef.current + 1.5
+                          ) {
+                            e.currentTarget.currentTime = maxWatchedTimeRef.current;
+                          }
+                        }}
+                        onTimeUpdate={(e) => {
+                          const el = e.currentTarget;
+                          if (needVideo && el.currentTime > maxWatchedTimeRef.current + 1.5) {
+                            el.currentTime = maxWatchedTimeRef.current;
+                            return;
+                          }
+                          if (el.currentTime > maxWatchedTimeRef.current) {
+                            maxWatchedTimeRef.current = el.currentTime;
+                          }
+                          setVideoTime(el.currentTime);
+                        }}
+                        onEnded={(e) => {
+                          const el = e.currentTarget;
+                          setVideoPlaying(false);
+                          if (
+                            needVideo &&
+                            el.duration > 0 &&
+                            maxWatchedTimeRef.current < el.duration - 2
+                          ) {
+                            el.currentTime = maxWatchedTimeRef.current;
+                            return;
+                          }
+                          setVideoEnded(true);
+                        }}
                         onError={() => {
                           setVideoError(true);
                           setVideoEnded(true);
@@ -811,22 +868,86 @@ export default function StudentPortal() {
                           maxHeight: 360,
                           borderRadius: "var(--radius-md)",
                           background: "#000",
+                          cursor: needVideo ? "pointer" : "default",
                         }}
                       />
+
+                      {needVideo && (
+                        <div style={{ marginTop: 8 }}>
+                          <div
+                            style={{
+                              width: "100%",
+                              height: 6,
+                              background: "var(--border, #e5e7eb)",
+                              borderRadius: 999,
+                              overflow: "hidden",
+                            }}
+                          >
+                            <div
+                              style={{
+                                width:
+                                  videoDuration > 0
+                                    ? `${Math.min(100, (videoTime / videoDuration) * 100)}%`
+                                    : "0%",
+                                height: "100%",
+                                background: "var(--primary)",
+                                transition: "width 0.2s linear",
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
                       <div
                         style={{
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "space-between",
+                          flexWrap: "wrap",
+                          gap: 8,
                           marginTop: 8,
                           padding: "8px 12px",
                           background: "var(--bg-muted, #f3f4f6)",
                           borderRadius: "var(--radius-sm)",
                         }}
                       >
-                        <span style={{ fontSize: "0.85rem", fontWeight: 600 }}>
-                          {lang === "en" ? "Video Sound" : "影片聲音"}
-                        </span>
+                        {needVideo ? (
+                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const el = popupVideoRef.current;
+                                if (!el) return;
+                                if (el.paused) {
+                                  void el.play().catch(() => {});
+                                } else {
+                                  el.pause();
+                                }
+                              }}
+                              className="btn btn-primary btn-sm"
+                              style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
+                            >
+                              {videoPlaying ? <Pause size={15} /> : <Play size={15} />}
+                              {videoPlaying
+                                ? lang === "en"
+                                  ? "Pause"
+                                  : "暫停"
+                                : lang === "en"
+                                  ? "Play Video"
+                                  : "播放影片"}
+                            </button>
+                            <span style={{ fontSize: "0.82rem", color: "var(--text-muted, #6b7280)", fontVariantNumeric: "tabular-nums" }}>
+                              {Math.floor(videoTime / 60)}:{String(Math.floor(videoTime % 60)).padStart(2, "0")}
+                              {" / "}
+                              {Math.floor(videoDuration / 60)}:{String(Math.floor(videoDuration % 60)).padStart(2, "0")}
+                            </span>
+                          </div>
+                        ) : (
+                          <span style={{ fontSize: "0.85rem", fontWeight: 600 }}>
+                            {lang === "en" ? "Video Sound" : "影片聲音"}
+                          </span>
+                        )}
+
                         <button
                           type="button"
                           onClick={() => {
@@ -842,11 +963,11 @@ export default function StudentPortal() {
                           {videoMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
                           {videoMuted
                             ? lang === "en"
-                              ? "Muted (Tap to Unmute)"
-                              : "靜音中（點擊開啟）"
+                              ? "Muted"
+                              : "靜音中"
                             : lang === "en"
-                              ? "Sound On (Tap to Mute)"
-                              : "聲音已開啟（點擊靜音）"}
+                              ? "Sound On"
+                              : "聲音已開啟"}
                         </button>
                       </div>
                     </>
