@@ -36,6 +36,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   allowedIdStart: "150314",
   allowedIdEnd: "150349",
   bannedStudentIds: [],
+  siteLang: "zh",
 };
 
 function createInitialState(): DatabaseState {

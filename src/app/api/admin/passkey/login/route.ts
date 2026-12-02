@@ -16,23 +16,26 @@ import { readDb, writeDb } from "@/lib/db";
 export const dynamic = "force-dynamic";
 
 function getRpInfo(req: NextRequest) {
-  const hostHeader =
+  const rawHost =
     req.headers.get("x-forwarded-host") ||
     req.headers.get("host") ||
     req.nextUrl.host;
-  const proto =
+  const host = rawHost.split(",")[0].trim();
+  const rawProto =
     req.headers.get("x-forwarded-proto") ||
     (req.nextUrl.protocol === "https:" ? "https" : "http");
-  const rpID = hostHeader.split(":")[0];
-  const origin = `${proto}://${hostHeader}`;
+  const proto = rawProto.split(",")[0].trim();
+  const rpID = host.split(":")[0];
+  const origin = `${proto}://${host}`;
   return { rpID, origin };
 }
 
 export async function GET(req: NextRequest) {
   const db = await readDb();
   const passkeys = db.passkeys || [];
+  const siteLang = db.settings.siteLang || "zh";
   if (passkeys.length === 0) {
-    return NextResponse.json({ hasPasskeys: false });
+    return NextResponse.json({ hasPasskeys: false, siteLang });
   }
 
   const { rpID } = getRpInfo(req);
@@ -45,7 +48,7 @@ export async function GET(req: NextRequest) {
     })),
   });
 
-  const res = NextResponse.json({ hasPasskeys: true, options });
+  const res = NextResponse.json({ hasPasskeys: true, siteLang, options });
   res.cookies.set(
     CHALLENGE_COOKIE_NAME,
     createChallengeToken(options.challenge),

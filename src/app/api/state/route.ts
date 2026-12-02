@@ -50,6 +50,7 @@ export async function GET(req: NextRequest) {
         fixedNote: db.settings.fixedNote || "",
         allowedIdStart: db.settings.allowedIdStart || "150314",
         allowedIdEnd: db.settings.allowedIdEnd || "150349",
+        siteLang: db.settings.siteLang || "zh",
       },
     });
   } catch (err) {

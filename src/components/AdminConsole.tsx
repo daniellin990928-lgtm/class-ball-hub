@@ -134,6 +134,10 @@ export default function AdminConsole() {
   const [hasPasskeys, setHasPasskeys] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [deviceNameInput, setDeviceNameInput] = useState("我的裝置 (iPhone/Mac)");
+  const [passkeyMsg, setPasskeyMsg] = useState<{
+    type: "success" | "danger" | "info";
+    text: string;
+  } | null>(null);
 
   // Settings draft
   const [settingsDraft, setSettingsDraft] = useState<AppSettings | null>(null);
@@ -141,17 +145,27 @@ export default function AdminConsole() {
 
   const t = ADMIN_I18N[lang];
 
-  const toggleLang = () => {
-    const next: AdminLang = lang === "zh" ? "en" : "zh";
-    setLang(next);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem("ball_admin_lang", next);
-    }
-  };
-
   const notify = (type: "success" | "danger" | "info", text: string) => {
     setToast({ type, text });
     setTimeout(() => setToast(null), 4500);
+  };
+
+  const toggleLang = async () => {
+    const next: AdminLang = lang === "zh" ? "en" : "zh";
+    setLang(next);
+    const res = await fetch("/api/admin/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ siteLang: next }),
+    });
+    if (res.ok) {
+      notify(
+        "success",
+        next === "en"
+          ? "🌐 Global site language switched to English for all users!"
+          : "🌐 全站語言已切換為繁體中文（所有同學與後台同步生效）！"
+      );
+    }
   };
 
   const loadAdminData = useCallback(async () => {
@@ -164,6 +178,9 @@ export default function AdminConsole() {
     setAuthed(true);
     setData(json);
     setSettingsDraft(json.settings);
+    if (json.settings.siteLang === "en" || json.settings.siteLang === "zh") {
+      setLang(json.settings.siteLang);
+    }
     setFixedItemsDraft(json.settings.fixedItems || {});
     if (!schedDate) setSchedDate(json.todayDate);
     if (json.todayEvents.length > 0 && !popupDismissed) {
@@ -174,18 +191,17 @@ export default function AdminConsole() {
   useEffect(() => {
     let active = true;
     const init = async () => {
-      if (typeof window !== "undefined") {
-        const savedLang = window.localStorage.getItem("ball_admin_lang");
-        if (savedLang === "en" || savedLang === "zh") {
-          setLang(savedLang);
-        }
-      }
       if (active) {
         await loadAdminData();
         const pkRes = await fetch("/api/admin/passkey/login", { cache: "no-store" });
         if (pkRes.ok) {
           const pkJson = await pkRes.json();
-          if (active) setHasPasskeys(Boolean(pkJson.hasPasskeys));
+          if (active) {
+            setHasPasskeys(Boolean(pkJson.hasPasskeys));
+            if (pkJson.siteLang === "en" || pkJson.siteLang === "zh") {
+              setLang(pkJson.siteLang);
+            }
+          }
         }
       }
     };
@@ -219,6 +235,14 @@ export default function AdminConsole() {
 
   const handlePasskeyLogin = async () => {
     setAuthError("");
+    if (typeof window === "undefined" || !window.PublicKeyCredential) {
+      setAuthError(
+        lang === "zh"
+          ? "此瀏覽器不支援密碼金鑰（請改用 Safari 或 Chrome 開啟，勿用 LINE 內建瀏覽器）"
+          : "Passkeys are not supported in this browser. Please open in Safari or Chrome."
+      );
+      return;
+    }
     setPasskeyLoading(true);
     try {
       const optRes = await fetch("/api/admin/passkey/login", { cache: "no-store" });
@@ -240,11 +264,11 @@ export default function AdminConsole() {
       }
       await loadAdminData();
     } catch (err) {
-      console.error(err);
+      const msg = err instanceof Error ? err.message : String(err);
       setAuthError(
         lang === "zh"
-          ? "已取消密碼金鑰驗證或裝置不支援"
-          : "Passkey authentication cancelled or unsupported"
+          ? `密碼金鑰驗證未完成：${msg}`
+          : `Passkey sign-in failed: ${msg}`
       );
     } finally {
       setPasskeyLoading(false);
@@ -252,11 +276,26 @@ export default function AdminConsole() {
   };
 
   const handleRegisterPasskey = async () => {
+    setPasskeyMsg(null);
+    if (typeof window === "undefined" || !window.PublicKeyCredential) {
+      setPasskeyMsg({
+        type: "danger",
+        text:
+          lang === "zh"
+            ? "此瀏覽器不支援密碼金鑰（例如 LINE 內建瀏覽器）。請改用 Safari 或 Chrome 開啟後台再綁定！"
+            : "This browser does not support Passkeys. Please open in Safari or Chrome.",
+      });
+      return;
+    }
     setPasskeyLoading(true);
     try {
       const optRes = await fetch("/api/admin/passkey/register", { cache: "no-store" });
       if (!optRes.ok) {
-        notify("danger", "無法取得密碼金鑰設定");
+        const err = await optRes.json().catch(() => ({}));
+        setPasskeyMsg({
+          type: "danger",
+          text: err.error || "無法取得密碼金鑰設定",
+        });
         return;
       }
       const options = await optRes.json();
@@ -271,23 +310,30 @@ export default function AdminConsole() {
       });
       if (!verifyRes.ok) {
         const err = await verifyRes.json().catch(() => ({}));
-        notify("danger", err.error || "綁定失敗");
+        setPasskeyMsg({
+          type: "danger",
+          text: err.error || "綁定失敗",
+        });
         return;
       }
       setHasPasskeys(true);
-      notify(
-        "success",
-        lang === "zh"
-          ? "🔑 已成功綁定密碼金鑰！下次可直接用 Face ID / 指紋登入。"
-          : "🔑 Passkey bound! You can now sign in with biometrics."
-      );
+      setPasskeyMsg({
+        type: "success",
+        text:
+          lang === "zh"
+            ? "🔑 已成功綁定密碼金鑰！下次可直接用 Face ID / 指紋登入。"
+            : "🔑 Passkey bound! You can now sign in with biometrics.",
+      });
       await loadAdminData();
     } catch (err) {
-      console.error(err);
-      notify(
-        "info",
-        lang === "zh" ? "已取消綁定密碼金鑰" : "Passkey registration cancelled"
-      );
+      const msg = err instanceof Error ? err.message : String(err);
+      setPasskeyMsg({
+        type: "danger",
+        text:
+          lang === "zh"
+            ? `無法綁定密碼金鑰：${msg}`
+            : `Could not bind Passkey: ${msg}`,
+      });
     } finally {
       setPasskeyLoading(false);
     }
@@ -608,16 +654,6 @@ export default function AdminConsole() {
       <div className="page-shell">
         <div className="container" style={{ maxWidth: 420, paddingTop: 64 }}>
           <div className="card">
-            <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 6 }}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={toggleLang}
-                title="Switch Language"
-              >
-                <Globe size={15} /> {t.langToggle}
-              </button>
-            </div>
             <div style={{ textAlign: "center", marginBottom: 18 }}>
               <div
                 className="brand-icon"
@@ -2013,6 +2049,12 @@ export default function AdminConsole() {
               <p className="helper-text" style={{ marginBottom: 12 }}>
                 {t.passkeyDesc}
               </p>
+
+              {passkeyMsg && (
+                <div className={`banner ${passkeyMsg.type}`} style={{ marginBottom: 12 }}>
+                  {passkeyMsg.text}
+                </div>
+              )}
 
               <div
                 style={{

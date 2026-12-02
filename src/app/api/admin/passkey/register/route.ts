@@ -13,15 +13,17 @@ import {
 import { readDb, writeDb } from "@/lib/db";
 
 function getRpInfo(req: NextRequest) {
-  const hostHeader =
+  const rawHost =
     req.headers.get("x-forwarded-host") ||
     req.headers.get("host") ||
     req.nextUrl.host;
-  const proto =
+  const host = rawHost.split(",")[0].trim();
+  const rawProto =
     req.headers.get("x-forwarded-proto") ||
     (req.nextUrl.protocol === "https:" ? "https" : "http");
-  const rpID = hostHeader.split(":")[0];
-  const origin = `${proto}://${hostHeader}`;
+  const proto = rawProto.split(",")[0].trim();
+  const rpID = host.split(":")[0];
+  const origin = `${proto}://${host}`;
   return { rpID, origin };
 }
 

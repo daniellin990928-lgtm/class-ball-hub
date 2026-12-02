@@ -66,6 +66,9 @@ export async function PATCH(req: NextRequest) {
           ),
         }
       : {}),
+    ...(body.siteLang === "zh" || body.siteLang === "en"
+      ? { siteLang: body.siteLang }
+      : {}),
   };
 
   await writeDb(db);

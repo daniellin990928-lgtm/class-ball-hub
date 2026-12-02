@@ -12,6 +12,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { BallType, Registration, ScheduledEvent } from "@/types";
+import { STUDENT_I18N } from "@/lib/i18n";
 
 interface PublicState {
   ballTypes: BallType[];
@@ -34,10 +35,12 @@ interface PublicState {
     fixedNote: string;
     allowedIdStart: string;
     allowedIdEnd: string;
+    siteLang?: "zh" | "en";
   };
 }
 
-const DAY_NAMES = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"];
+const DAY_NAMES_ZH = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"];
+const DAY_NAMES_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export default function StudentPortal() {
   const [data, setData] = useState<PublicState | null>(null);
@@ -209,10 +212,13 @@ export default function StudentPortal() {
     );
   }
 
+  const lang = data.settings.siteLang || "zh";
+  const st = STUDENT_I18N[lang];
+  const dayNames = lang === "en" ? DAY_NAMES_EN : DAY_NAMES_ZH;
   const ballMap = new Map(data.ballTypes.map((b) => [b.id, b]));
   const deadlineLabel = data.settings.scheduleEnabled
-    ? `${DAY_NAMES[data.settings.openDay]} ${data.settings.openTime} ～ ${DAY_NAMES[data.settings.closeDay]} ${data.settings.closeTime}`
-    : "康樂股長手動開放中";
+    ? `${dayNames[data.settings.openDay]} ${data.settings.openTime} ～ ${dayNames[data.settings.closeDay]} ${data.settings.closeTime}`
+    : st.manualOpen;
 
   return (
     <div className="page-shell">
@@ -224,7 +230,7 @@ export default function StudentPortal() {
             </div>
             <div>
               <div className="brand-title">{data.settings.className}</div>
-              <div className="brand-sub">時段：{deadlineLabel}</div>
+              <div className="brand-sub">{st.scheduleLabel}{deadlineLabel}</div>
             </div>
           </div>
 
@@ -232,11 +238,11 @@ export default function StudentPortal() {
             <span
               className={`status-badge ${data.isCurrentlyOpen ? "open" : "closed"}`}
             >
-              {data.isCurrentlyOpen ? "● 開放登記中" : "● 已截止登記"}
+              {data.isCurrentlyOpen ? st.openBadge : st.closedBadge}
             </span>
             <Link href="/admin" className="btn btn-secondary btn-sm">
               <Settings size={15} />
-              康樂後台
+              {st.adminBtn}
             </Link>
           </div>
         </div>
@@ -247,7 +253,7 @@ export default function StudentPortal() {
           <div className="banner info">
             <CalendarClock size={20} style={{ flexShrink: 0, marginTop: 2 }} />
             <div>
-              <strong>今日特別排程（{data.todayDate}）：</strong>
+              <strong>{st.todayScheduleTitle}（{data.todayDate}）：</strong>
               {data.todayEvents.map((ev) => {
                 const list = Object.entries(ev.items)
                   .filter(([, q]) => q > 0)
@@ -259,7 +265,7 @@ export default function StudentPortal() {
                 return (
                   <div key={ev.id} style={{ marginTop: 4 }}>
                     📌 {ev.title}
-                    {list ? `（康樂已排程：${list}）` : ""}
+                    {list ? `（${list}）` : ""}
                     {ev.note ? ` — ${ev.note}` : ""}
                   </div>
                 );
@@ -279,9 +285,7 @@ export default function StudentPortal() {
           <div className="banner danger">
             <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
             <div>
-              {!data.settings.isOpen
-                ? "🔒 康樂股長目前已暫停借球登記（系統鎖定中），如需臨時借球請直接私訊康樂股長。"
-                : "目前已超過本週登記時段，如需臨時補登記請直接私訊康樂股長。"}
+              {!data.settings.isOpen ? st.lockedMsg : st.scheduleClosedMsg}
             </div>
           </div>
         )}
@@ -296,23 +300,23 @@ export default function StudentPortal() {
         <form onSubmit={handleSubmit}>
           <section className="card">
             <div className="card-header">
-              <h1 className="card-title">1. 輸入學號登記 / 查詢</h1>
+              <h1 className="card-title">{st.step1Title}</h1>
               {hasExisting && (
-                <span className="status-badge open">已有本週登記紀錄</span>
+                <span className="status-badge open">{st.hasExistingBadge}</span>
               )}
             </div>
 
             <div className="field-grid">
               <div className="field">
                 <label htmlFor="studentId">
-                  學號（限定 {data.settings.allowedIdStart} ～ {data.settings.allowedIdEnd}）
+                  {st.studentIdLabel} {data.settings.allowedIdStart} ～ {data.settings.allowedIdEnd}）
                 </label>
                 <div className="input-row">
                   <input
                     id="studentId"
                     className="input"
                     inputMode="numeric"
-                    placeholder={`例如：${data.settings.allowedIdStart}`}
+                    placeholder={`${st.studentIdPlaceholder}${data.settings.allowedIdStart}`}
                     value={studentId}
                     onChange={(e) => setStudentId(e.target.value)}
                     required
@@ -321,20 +325,20 @@ export default function StudentPortal() {
                     type="button"
                     className="btn btn-secondary"
                     onClick={handleLookup}
-                    title="查詢我已登記的紀錄"
+                    title={st.lookupBtn}
                   >
                     <Search size={16} />
-                    查詢
+                    {st.lookupBtn}
                   </button>
                 </div>
               </div>
 
               <div className="field">
-                <label htmlFor="studentName">姓名或暱稱（選填）</label>
+                <label htmlFor="studentName">{st.studentNameLabel}</label>
                 <input
                   id="studentName"
                   className="input"
-                  placeholder="方便康樂股長辨識"
+                  placeholder={st.studentNamePlaceholder}
                   value={studentName}
                   onChange={(e) => setStudentName(e.target.value)}
                 />
@@ -344,11 +348,11 @@ export default function StudentPortal() {
 
           <section className="card">
             <div className="card-header">
-              <h2 className="card-title">📊 目前全班已被預約總覽</h2>
+              <h2 className="card-title">{st.summaryTitle}</h2>
               <span className="helper-text">
-                共 <strong>{data.totalStudents}</strong> 位同學已登記
+                {st.totalStudentsPrefix} <strong>{data.totalStudents}</strong> {st.totalStudentsSuffix}
                 {Object.values(data.settings.fixedItems || {}).some((v) => v > 0)
-                  ? "（已含每堂固定必借）"
+                  ? st.includesFixed
                   : ""}
               </span>
             </div>
@@ -375,7 +379,7 @@ export default function StudentPortal() {
                     </div>
                     {fixedCount > 0 && (
                       <div className="helper-text" style={{ fontSize: 11 }}>
-                        固定 {fixedCount} ＋ 同學 {studentCount}
+                        {st.fixedShort} {fixedCount} ＋ {st.studentShort} {studentCount}
                       </div>
                     )}
                   </div>
@@ -386,9 +390,9 @@ export default function StudentPortal() {
 
           <section className="card">
             <div className="card-header">
-              <h2 className="card-title">2. 選擇要借的球類與數量</h2>
+              <h2 className="card-title">{st.step2Title}</h2>
               <span className="helper-text">
-                已選總數：<strong>{totalSelected}</strong>
+                {st.selectedTotal}<strong>{totalSelected}</strong>
               </span>
             </div>
 
@@ -413,14 +417,14 @@ export default function StudentPortal() {
                               className={`status-badge ${totalBooked >= ball.totalStock ? "pending" : "borrowed"}`}
                               style={{ fontSize: 11, padding: "2px 7px" }}
                             >
-                              已被預約 {totalBooked} {ball.unit}
+                              {st.bookedBadge} {totalBooked} {ball.unit}
                             </span>
                           )}
                         </div>
                         <div className="ball-meta">
                           {fixedBooked > 0
-                            ? `固定 ${fixedBooked} ＋ 同學 ${studentBooked} · 每人上限 ${ball.maxPerStudent}`
-                            : `目前已被預約 ${totalBooked} ${ball.unit} · 每人上限 ${ball.maxPerStudent}`}
+                            ? `${st.fixedShort} ${fixedBooked} ＋ ${st.studentShort} ${studentBooked} · ${st.maxPerStudent} ${ball.maxPerStudent}`
+                            : `${st.currentlyBooked} ${totalBooked} ${ball.unit} · ${st.maxPerStudent} ${ball.maxPerStudent}`}
                         </div>
                       </div>
                     </div>
@@ -429,7 +433,7 @@ export default function StudentPortal() {
                       <button
                         type="button"
                         className="stepper-btn"
-                        aria-label={`減少 ${ball.name}`}
+                        aria-label={`- ${ball.name}`}
                         disabled={qty <= 0 || !data.isCurrentlyOpen}
                         onClick={() => handleQtyChange(ball, -1)}
                       >
@@ -439,7 +443,7 @@ export default function StudentPortal() {
                       <button
                         type="button"
                         className="stepper-btn"
-                        aria-label={`增加 ${ball.name}`}
+                        aria-label={`+ ${ball.name}`}
                         disabled={
                           qty >= ball.maxPerStudent || !data.isCurrentlyOpen
                         }
@@ -454,11 +458,11 @@ export default function StudentPortal() {
             </div>
 
             <div className="field" style={{ marginTop: 16 }}>
-              <label htmlFor="note">備註（選填，例如：要帶比賽用球、哪一節課要用）</label>
+              <label htmlFor="note">{st.noteLabel}</label>
               <input
                 id="note"
                 className="input"
-                placeholder="有特殊需求可寫在這裡"
+                placeholder={st.notePlaceholder}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 disabled={!data.isCurrentlyOpen}
@@ -480,10 +484,10 @@ export default function StudentPortal() {
                 disabled={submitting || !data.isCurrentlyOpen}
               >
                 {submitting
-                  ? "送出中..."
+                  ? st.submittingBtn
                   : hasExisting
-                    ? "更新我的借球登記"
-                    : "送出借球登記"}
+                    ? st.updateBtn
+                    : st.submitBtn}
               </button>
 
               {hasExisting && data.isCurrentlyOpen && (
@@ -495,7 +499,7 @@ export default function StudentPortal() {
                   style={{ color: "var(--danger)", borderColor: "var(--danger-border)" }}
                 >
                   <Trash2 size={17} />
-                  取消登記
+                  {st.cancelBtn}
                 </button>
               )}
             </div>

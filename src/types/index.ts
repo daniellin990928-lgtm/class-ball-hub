@@ -62,6 +62,7 @@ export interface AppSettings {
   allowedIdStart: string;
   allowedIdEnd: string;
   bannedStudentIds: string[];
+  siteLang: "zh" | "en";
 }
 
 export interface PasskeyCredential {
