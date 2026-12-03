@@ -53,6 +53,14 @@ export interface PopupNoticeConfig {
   minReadSeconds: number;
 }
 
+export interface ScheduleWindow {
+  id: string;
+  openDay: number; // 0 = Sun, 1 = Mon, ..., 6 = Sat
+  openTime: string; // HH:mm
+  closeDay: number;
+  closeTime: string; // HH:mm
+}
+
 export interface AppSettings {
   className: string;
   isOpen: boolean;
@@ -61,6 +69,7 @@ export interface AppSettings {
   openTime: string; // HH:mm
   closeDay: number;
   closeTime: string; // HH:mm
+  scheduleWindows?: ScheduleWindow[];
   lineNotifyDay: number; // 0-6
   lineNotifyTime: string; // HH:mm
   lineGroupId: string;

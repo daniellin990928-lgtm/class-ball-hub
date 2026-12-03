@@ -113,6 +113,26 @@ export function getTaipeiNow(): {
   };
 }
 
+function isWithinWeeklyWindow(
+  currentMins: number,
+  openDay: number,
+  openTime: string,
+  closeDay: number,
+  closeTime: string
+): boolean {
+  const [oH, oM] = openTime.split(":").map((n) => parseInt(n, 10) || 0);
+  const [cH, cM] = closeTime.split(":").map((n) => parseInt(n, 10) || 0);
+
+  const openMins = openDay * 1440 + oH * 60 + oM;
+  const closeMins = closeDay * 1440 + cH * 60 + cM;
+
+  if (openMins <= closeMins) {
+    return currentMins >= openMins && currentMins <= closeMins;
+  }
+  // Wraps around week (e.g. Friday to Monday)
+  return currentMins >= openMins || currentMins <= closeMins;
+}
+
 export function isRegistrationCurrentlyOpen(settings: AppSettings): boolean {
   if (!settings.isOpen) return false;
   if (!settings.scheduleEnabled) return true;
@@ -120,18 +140,28 @@ export function isRegistrationCurrentlyOpen(settings: AppSettings): boolean {
   const { dayOfWeek, hour, minute } = getTaipeiNow();
   const currentMins = dayOfWeek * 1440 + hour * 60 + minute;
 
-  const [oH, oM] = settings.openTime.split(":").map((n) => parseInt(n, 10) || 0);
-  const [cH, cM] = settings.closeTime.split(":").map((n) => parseInt(n, 10) || 0);
+  const windows =
+    settings.scheduleWindows && settings.scheduleWindows.length > 0
+      ? settings.scheduleWindows
+      : [
+          {
+            id: "default",
+            openDay: settings.openDay,
+            openTime: settings.openTime,
+            closeDay: settings.closeDay,
+            closeTime: settings.closeTime,
+          },
+        ];
 
-  const openMins = settings.openDay * 1440 + oH * 60 + oM;
-  const closeMins = settings.closeDay * 1440 + cH * 60 + cM;
-
-  if (openMins <= closeMins) {
-    return currentMins >= openMins && currentMins <= closeMins;
-  } else {
-    // Wraps around week (e.g. Friday to Monday)
-    return currentMins >= openMins || currentMins <= closeMins;
-  }
+  return windows.some((w) =>
+    isWithinWeeklyWindow(
+      currentMins,
+      w.openDay,
+      w.openTime,
+      w.closeDay,
+      w.closeTime
+    )
+  );
 }
 
 export async function readDb(): Promise<DatabaseState> {

@@ -45,6 +45,7 @@ export async function GET(req: NextRequest) {
         openTime: db.settings.openTime,
         closeDay: db.settings.closeDay,
         closeTime: db.settings.closeTime,
+        scheduleWindows: db.settings.scheduleWindows || [],
         announcement: db.settings.announcement,
         fixedItems: db.settings.fixedItems || {},
         fixedNote: db.settings.fixedNote || "",

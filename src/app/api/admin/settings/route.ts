@@ -23,6 +23,34 @@ export async function PATCH(req: NextRequest) {
     ...(body.openTime !== undefined ? { openTime: String(body.openTime) } : {}),
     ...(body.closeDay !== undefined ? { closeDay: Number(body.closeDay) } : {}),
     ...(body.closeTime !== undefined ? { closeTime: String(body.closeTime) } : {}),
+    ...(Array.isArray(body.scheduleWindows)
+      ? (() => {
+          const cleaned = (body.scheduleWindows as Array<Record<string, unknown>>)
+            .slice(0, 14)
+            .map((w, idx) => ({
+              id: String(w.id || `win_${idx + 1}`).slice(0, 40),
+              openDay: Math.max(0, Math.min(6, Math.floor(Number(w.openDay) || 0))),
+              openTime: /^\d{2}:\d{2}$/.test(String(w.openTime || ""))
+                ? String(w.openTime)
+                : "12:00",
+              closeDay: Math.max(0, Math.min(6, Math.floor(Number(w.closeDay) || 0))),
+              closeTime: /^\d{2}:\d{2}$/.test(String(w.closeTime || ""))
+                ? String(w.closeTime)
+                : "08:50",
+            }));
+          return {
+            scheduleWindows: cleaned,
+            ...(cleaned[0]
+              ? {
+                  openDay: cleaned[0].openDay,
+                  openTime: cleaned[0].openTime,
+                  closeDay: cleaned[0].closeDay,
+                  closeTime: cleaned[0].closeTime,
+                }
+              : {}),
+          };
+        })()
+      : {}),
     ...(body.lineNotifyDay !== undefined
       ? { lineNotifyDay: Number(body.lineNotifyDay) }
       : {}),

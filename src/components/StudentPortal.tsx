@@ -21,6 +21,7 @@ import {
   BallType,
   PopupNoticeConfig,
   Registration,
+  ScheduleWindow,
   ScheduledEvent,
 } from "@/types";
 import {
@@ -47,6 +48,7 @@ interface PublicState {
     openTime: string;
     closeDay: number;
     closeTime: string;
+    scheduleWindows?: ScheduleWindow[];
     announcement: string;
     fixedItems: Record<string, number>;
     fixedNote: string;
@@ -305,6 +307,14 @@ export default function StudentPortal() {
     void init();
   }, [fetchState]);
 
+  useEffect(() => {
+    if (!data?.settings.scheduleEnabled) return;
+    const timer = window.setInterval(() => {
+      void fetchState(studentId.trim() || undefined);
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [data?.settings.scheduleEnabled, fetchState, studentId]);
+
   const totalSelected = useMemo(
     () => Object.values(items).reduce((acc, v) => acc + (v || 0), 0),
     [items]
@@ -457,8 +467,25 @@ export default function StudentPortal() {
   const st = STUDENT_I18N[lang];
   const dayNames = lang === "en" ? DAY_NAMES_EN : DAY_NAMES_ZH;
   const ballMap = new Map(data.ballTypes.map((b) => [b.id, b]));
+  const activeWindows =
+    data.settings.scheduleWindows && data.settings.scheduleWindows.length > 0
+      ? data.settings.scheduleWindows
+      : [
+          {
+            id: "default",
+            openDay: data.settings.openDay,
+            openTime: data.settings.openTime,
+            closeDay: data.settings.closeDay,
+            closeTime: data.settings.closeTime,
+          },
+        ];
   const deadlineLabel = data.settings.scheduleEnabled
-    ? `${dayNames[data.settings.openDay]} ${data.settings.openTime} ～ ${dayNames[data.settings.closeDay]} ${data.settings.closeTime}`
+    ? activeWindows
+        .map(
+          (w) =>
+            `${dayNames[w.openDay]} ${w.openTime} ～ ${dayNames[w.closeDay]} ${w.closeTime}`
+        )
+        .join(" / ")
     : st.manualOpen;
 
   return (

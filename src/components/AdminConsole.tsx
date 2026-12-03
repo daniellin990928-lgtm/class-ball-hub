@@ -2690,80 +2690,186 @@ export default function AdminConsole({
                   </label>
                 </div>
 
-                {settingsDraft.scheduleEnabled && (
-                  <div className="field-grid" style={{ marginBottom: 14 }}>
-                    <div className="field">
-                      <label>{lang === "en" ? "Open Time" : "開放登記時間"}</label>
-                      <div className="input-row">
-                        <select
-                          className="select"
-                          value={settingsDraft.openDay}
-                          onChange={(e) =>
-                            setSettingsDraft({
-                              ...settingsDraft,
-                              openDay: Number(e.target.value),
-                            })
+                {settingsDraft.scheduleEnabled && (() => {
+                  const windows =
+                    settingsDraft.scheduleWindows && settingsDraft.scheduleWindows.length > 0
+                      ? settingsDraft.scheduleWindows
+                      : [
+                          {
+                            id: "win_1",
+                            openDay: settingsDraft.openDay,
+                            openTime: settingsDraft.openTime,
+                            closeDay: settingsDraft.closeDay,
+                            closeTime: settingsDraft.closeTime,
+                          },
+                        ];
+                  const dayLabels =
+                    lang === "en"
+                      ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+                      : DAY_NAMES;
+
+                  const setWindows = (next: typeof windows) => {
+                    setSettingsDraft({
+                      ...settingsDraft,
+                      scheduleWindows: next,
+                      ...(next[0]
+                        ? {
+                            openDay: next[0].openDay,
+                            openTime: next[0].openTime,
+                            closeDay: next[0].closeDay,
+                            closeTime: next[0].closeTime,
                           }
-                        >
-                          {(lang === "en"
-                            ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-                            : DAY_NAMES
-                          ).map((d, i) => (
-                            <option key={d} value={i}>
-                              {d}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="time"
-                          className="input"
-                          value={settingsDraft.openTime}
-                          onChange={(e) =>
-                            setSettingsDraft({
-                              ...settingsDraft,
-                              openTime: e.target.value,
-                            })
-                          }
-                        />
+                        : {}),
+                    });
+                  };
+
+                  return (
+                    <div style={{ marginBottom: 14 }}>
+                      <p className="helper-text" style={{ marginBottom: 10 }}>
+                        {lang === "en"
+                          ? "System automatically unlocks during any window below and locks once outside all windows (Taiwan time)."
+                          : "系統會在以下任一時段內自動解鎖開放，時段結束即自動鎖定（以台灣時間為準）。"}
+                      </p>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                        {windows.map((win, idx) => (
+                          <div
+                            key={win.id || idx}
+                            style={{
+                              padding: 12,
+                              borderRadius: "var(--radius-md)",
+                              border: "1px solid var(--border)",
+                              background: "var(--surface-muted)",
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                marginBottom: 8,
+                              }}
+                            >
+                              <strong style={{ fontSize: "0.85rem" }}>
+                                {lang === "en"
+                                  ? `Window #${idx + 1}`
+                                  : `開放時段 #${idx + 1}`}
+                              </strong>
+                              {windows.length > 1 && (
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ color: "var(--danger)" }}
+                                  onClick={() =>
+                                    setWindows(windows.filter((_, i) => i !== idx))
+                                  }
+                                >
+                                  <Trash2 size={14} />{" "}
+                                  {lang === "en" ? "Delete" : "刪除"}
+                                </button>
+                              )}
+                            </div>
+                            <div className="field-grid">
+                              <div className="field">
+                                <label>
+                                  {lang === "en"
+                                    ? "Auto Unlock (Open)"
+                                    : "自動解鎖（開放）"}
+                                </label>
+                                <div className="input-row">
+                                  <select
+                                    className="select"
+                                    value={win.openDay}
+                                    onChange={(e) => {
+                                      const next = [...windows];
+                                      next[idx] = {
+                                        ...win,
+                                        openDay: Number(e.target.value),
+                                      };
+                                      setWindows(next);
+                                    }}
+                                  >
+                                    {dayLabels.map((d, i) => (
+                                      <option key={d} value={i}>
+                                        {d}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <input
+                                    type="time"
+                                    className="input"
+                                    value={win.openTime}
+                                    onChange={(e) => {
+                                      const next = [...windows];
+                                      next[idx] = { ...win, openTime: e.target.value };
+                                      setWindows(next);
+                                    }}
+                                  />
+                                </div>
+                              </div>
+                              <div className="field">
+                                <label>
+                                  {lang === "en"
+                                    ? "Auto Lock (Close)"
+                                    : "自動鎖定（截止）"}
+                                </label>
+                                <div className="input-row">
+                                  <select
+                                    className="select"
+                                    value={win.closeDay}
+                                    onChange={(e) => {
+                                      const next = [...windows];
+                                      next[idx] = {
+                                        ...win,
+                                        closeDay: Number(e.target.value),
+                                      };
+                                      setWindows(next);
+                                    }}
+                                  >
+                                    {dayLabels.map((d, i) => (
+                                      <option key={d} value={i}>
+                                        {d}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <input
+                                    type="time"
+                                    className="input"
+                                    value={win.closeTime}
+                                    onChange={(e) => {
+                                      const next = [...windows];
+                                      next[idx] = { ...win, closeTime: e.target.value };
+                                      setWindows(next);
+                                    }}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
                       </div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ marginTop: 10 }}
+                        onClick={() =>
+                          setWindows([
+                            ...windows,
+                            {
+                              id: `win_${Date.now()}`,
+                              openDay: 2,
+                              openTime: "12:00",
+                              closeDay: 3,
+                              closeTime: "08:50",
+                            },
+                          ])
+                        }
+                      >
+                        <Plus size={14} />{" "}
+                        {lang === "en" ? "Add Open Window" : "新增開放時段"}
+                      </button>
                     </div>
-                    <div className="field">
-                      <label>{lang === "en" ? "Close Time" : "截止登記時間"}</label>
-                      <div className="input-row">
-                        <select
-                          className="select"
-                          value={settingsDraft.closeDay}
-                          onChange={(e) =>
-                            setSettingsDraft({
-                              ...settingsDraft,
-                              closeDay: Number(e.target.value),
-                            })
-                          }
-                        >
-                          {(lang === "en"
-                            ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-                            : DAY_NAMES
-                          ).map((d, i) => (
-                            <option key={d} value={i}>
-                              {d}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="time"
-                          className="input"
-                          value={settingsDraft.closeTime}
-                          onChange={(e) =>
-                            setSettingsDraft({
-                              ...settingsDraft,
-                              closeTime: e.target.value,
-                            })
-                          }
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 <div className="field" style={{ marginBottom: 14 }}>
                   <label htmlFor="lineMessageTemplate">
