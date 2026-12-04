@@ -115,6 +115,7 @@ export default function StudentPortal() {
   const maxWatchedTimeRef = useRef(0);
   const watchedSecondsRef = useRef(0);
   const lastWallTickRef = useRef(0);
+  const popupInitializedRef = useRef(false);
 
   const fetchState = useCallback(async (lookupId?: string) => {
     try {
@@ -125,7 +126,8 @@ export default function StudentPortal() {
       setData(json);
 
       const pn = json.settings.popupNotice;
-      if (pn?.enabled && !popupDismissed) {
+      if (pn?.enabled && !popupDismissed && !popupInitializedRef.current) {
+        popupInitializedRef.current = true;
         setShowPopupNotice(true);
         setSecondsLeft(
           pn.requireCompletion && pn.minReadSeconds > 0 ? pn.minReadSeconds : 0
@@ -308,12 +310,12 @@ export default function StudentPortal() {
   }, [fetchState]);
 
   useEffect(() => {
-    if (!data?.settings.scheduleEnabled) return;
+    if (!data?.settings.scheduleEnabled || showPopupNotice) return;
     const timer = window.setInterval(() => {
-      void fetchState(studentId.trim() || undefined);
+      void fetchState();
     }, 30000);
     return () => window.clearInterval(timer);
-  }, [data?.settings.scheduleEnabled, fetchState, studentId]);
+  }, [data?.settings.scheduleEnabled, showPopupNotice, fetchState]);
 
   const totalSelected = useMemo(
     () => Object.values(items).reduce((acc, v) => acc + (v || 0), 0),
