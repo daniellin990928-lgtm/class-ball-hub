@@ -70,6 +70,7 @@ export interface AppSettings {
   closeDay: number;
   closeTime: string; // HH:mm
   scheduleWindows?: ScheduleWindow[];
+  manualOverride?: "auto" | "open" | "closed";
   lineNotifyDay: number; // 0-6
   lineNotifyTime: string; // HH:mm
   lineGroupId: string;

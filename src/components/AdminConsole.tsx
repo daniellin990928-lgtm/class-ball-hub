@@ -606,10 +606,11 @@ export default function AdminConsole({
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!settingsDraft) return;
+    const payload = { ...settingsDraft, manualOverride: "auto" as const };
     const res = await fetch("/api/admin/settings", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(settingsDraft),
+      body: JSON.stringify(payload),
     });
     if (res.ok) {
       notify("success", lang === "en" ? "✅ Settings saved!" : "✅ 設定已儲存！");
@@ -621,11 +622,38 @@ export default function AdminConsole({
 
   const handleToggleOpenNow = async () => {
     if (!data) return;
+    const nextOpen = !data.isCurrentlyOpen;
+    const body = data.settings.scheduleEnabled
+      ? { manualOverride: nextOpen ? "open" : "closed" }
+      : { isOpen: nextOpen, manualOverride: "auto" };
     await fetch("/api/admin/settings", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isOpen: !data.settings.isOpen }),
+      body: JSON.stringify(body),
     });
+    notify(
+      "info",
+      nextOpen
+        ? lang === "en"
+          ? "🔓 Registration unlocked"
+          : "🔓 已手動開放登記"
+        : lang === "en"
+          ? "🔒 Registration locked"
+          : "🔒 已手動鎖定登記"
+    );
+    await loadAdminData();
+  };
+
+  const handleResetToAutoSchedule = async () => {
+    await fetch("/api/admin/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ manualOverride: "auto" }),
+    });
+    notify(
+      "info",
+      lang === "en" ? "⏰ Restored auto schedule" : "⏰ 已恢復自動排程控制"
+    );
     await loadAdminData();
   };
 
@@ -1391,10 +1419,31 @@ export default function AdminConsole({
               onClick={handleToggleOpenNow}
               className={`status-badge ${data.isCurrentlyOpen ? "open" : "closed"}`}
               style={{ cursor: "pointer" }}
-              title="點擊切換開放/暫停登記"
+              title={
+                lang === "en"
+                  ? "Click to toggle open / locked"
+                  : "點擊切換開放／鎖定登記"
+              }
             >
               {data.isCurrentlyOpen ? t.openBadge : t.closedBadge}
             </button>
+            {data.settings.scheduleEnabled &&
+              (data.settings.manualOverride === "open" ||
+                data.settings.manualOverride === "closed") && (
+                <button
+                  type="button"
+                  onClick={handleResetToAutoSchedule}
+                  className="btn btn-secondary btn-sm"
+                  title={
+                    lang === "en"
+                      ? "Currently manually overridden; click to restore auto schedule"
+                      : "目前為手動覆蓋中，點擊恢復自動排程"
+                  }
+                >
+                  <RotateCcw size={13} />{" "}
+                  {lang === "en" ? "Auto" : "恢復排程"}
+                </button>
+              )}
             <button
               type="button"
               onClick={toggleLang}

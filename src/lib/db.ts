@@ -126,16 +126,23 @@ function isWithinWeeklyWindow(
   const openMins = openDay * 1440 + oH * 60 + oM;
   const closeMins = closeDay * 1440 + cH * 60 + cM;
 
-  if (openMins <= closeMins) {
-    return currentMins >= openMins && currentMins <= closeMins;
+  if (openMins < closeMins) {
+    return currentMins >= openMins && currentMins < closeMins;
   }
-  // Wraps around week (e.g. Friday to Monday)
-  return currentMins >= openMins || currentMins <= closeMins;
+  if (openMins > closeMins) {
+    // Wraps around week (e.g. Friday to Monday)
+    return currentMins >= openMins || currentMins < closeMins;
+  }
+  return false;
 }
 
 export function isRegistrationCurrentlyOpen(settings: AppSettings): boolean {
-  if (!settings.isOpen) return false;
-  if (!settings.scheduleEnabled) return true;
+  if (!settings.scheduleEnabled) {
+    return Boolean(settings.isOpen);
+  }
+
+  if (settings.manualOverride === "open") return true;
+  if (settings.manualOverride === "closed") return false;
 
   const { dayOfWeek, hour, minute } = getTaipeiNow();
   const currentMins = dayOfWeek * 1440 + hour * 60 + minute;

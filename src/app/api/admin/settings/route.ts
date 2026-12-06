@@ -19,6 +19,11 @@ export async function PATCH(req: NextRequest) {
     ...(body.scheduleEnabled !== undefined
       ? { scheduleEnabled: Boolean(body.scheduleEnabled) }
       : {}),
+    ...(body.manualOverride === "auto" ||
+    body.manualOverride === "open" ||
+    body.manualOverride === "closed"
+      ? { manualOverride: body.manualOverride }
+      : {}),
     ...(body.openDay !== undefined ? { openDay: Number(body.openDay) } : {}),
     ...(body.openTime !== undefined ? { openTime: String(body.openTime) } : {}),
     ...(body.closeDay !== undefined ? { closeDay: Number(body.closeDay) } : {}),
