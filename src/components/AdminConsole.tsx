@@ -613,8 +613,23 @@ export default function AdminConsole({
       body: JSON.stringify(payload),
     });
     if (res.ok) {
+      const json = await res.json().catch(() => null);
+      if (json?.settings) {
+        setSettingsDraft(json.settings);
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                settings: json.settings,
+                isCurrentlyOpen:
+                  typeof json.isCurrentlyOpen === "boolean"
+                    ? json.isCurrentlyOpen
+                    : prev.isCurrentlyOpen,
+              }
+            : prev
+        );
+      }
       notify("success", lang === "en" ? "✅ Settings saved!" : "✅ 設定已儲存！");
-      await loadAdminData();
     } else {
       notify("danger", lang === "en" ? "Failed to save settings" : "儲存設定失敗");
     }
@@ -622,39 +637,95 @@ export default function AdminConsole({
 
   const handleToggleOpenNow = async () => {
     if (!data) return;
+    const prevData = data;
     const nextOpen = !data.isCurrentlyOpen;
     const body = data.settings.scheduleEnabled
-      ? { manualOverride: nextOpen ? "open" : "closed" }
-      : { isOpen: nextOpen, manualOverride: "auto" };
-    await fetch("/api/admin/settings", {
+      ? { manualOverride: (nextOpen ? "open" : "closed") as "open" | "closed" }
+      : { isOpen: nextOpen, manualOverride: "auto" as const };
+
+    // Optimistic immediate UI update
+    setData({
+      ...data,
+      isCurrentlyOpen: nextOpen,
+      settings: {
+        ...data.settings,
+        ...body,
+      },
+    });
+    setSettingsDraft((prev) => (prev ? { ...prev, ...body } : prev));
+
+    const res = await fetch("/api/admin/settings", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    notify(
-      "info",
-      nextOpen
-        ? lang === "en"
-          ? "🔓 Registration unlocked"
-          : "🔓 已手動開放登記"
-        : lang === "en"
-          ? "🔒 Registration locked"
-          : "🔒 已手動鎖定登記"
-    );
-    await loadAdminData();
+    if (res.ok) {
+      const json = await res.json().catch(() => null);
+      if (json?.settings) {
+        setSettingsDraft(json.settings);
+        setData((curr) =>
+          curr
+            ? {
+                ...curr,
+                settings: json.settings,
+                isCurrentlyOpen:
+                  typeof json.isCurrentlyOpen === "boolean"
+                    ? json.isCurrentlyOpen
+                    : nextOpen,
+              }
+            : curr
+        );
+      }
+      notify(
+        "info",
+        nextOpen
+          ? lang === "en"
+            ? "🔓 Registration unlocked"
+            : "🔓 已手動開放登記"
+          : lang === "en"
+            ? "🔒 Registration locked"
+            : "🔒 已手動鎖定登記"
+      );
+    } else {
+      setData(prevData);
+      notify("danger", lang === "en" ? "Update failed" : "切換失敗");
+    }
   };
 
   const handleResetToAutoSchedule = async () => {
-    await fetch("/api/admin/settings", {
+    if (!data) return;
+    setData({
+      ...data,
+      settings: { ...data.settings, manualOverride: "auto" },
+    });
+    setSettingsDraft((prev) => (prev ? { ...prev, manualOverride: "auto" } : prev));
+    const res = await fetch("/api/admin/settings", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ manualOverride: "auto" }),
     });
+    if (res.ok) {
+      const json = await res.json().catch(() => null);
+      if (json?.settings) {
+        setSettingsDraft(json.settings);
+        setData((curr) =>
+          curr
+            ? {
+                ...curr,
+                settings: json.settings,
+                isCurrentlyOpen:
+                  typeof json.isCurrentlyOpen === "boolean"
+                    ? json.isCurrentlyOpen
+                    : curr.isCurrentlyOpen,
+              }
+            : curr
+        );
+      }
+    }
     notify(
       "info",
       lang === "en" ? "⏰ Restored auto schedule" : "⏰ 已恢復自動排程控制"
     );
-    await loadAdminData();
   };
 
   const handlePushLineNow = async () => {

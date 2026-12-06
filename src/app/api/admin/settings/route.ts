@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminAuthenticated } from "@/lib/auth";
-import { readDb, writeDb } from "@/lib/db";
+import { isRegistrationCurrentlyOpen, readDb, writeDb } from "@/lib/db";
 
 export async function PATCH(req: NextRequest) {
   if (!(await isAdminAuthenticated())) {
@@ -132,9 +132,9 @@ export async function PATCH(req: NextRequest) {
 
   await writeDb(db);
 
-  // Clean up old & any orphaned files from Supabase Storage popup-media bucket
+  // Clean up old & any orphaned files from Supabase Storage popup-media bucket when media URL changed
   const nextMediaUrl = db.settings.popupNotice?.mediaUrl || "";
-  if (body.popupNotice !== undefined || (prevMediaUrl && prevMediaUrl !== nextMediaUrl)) {
+  if (prevMediaUrl !== nextMediaUrl) {
     const sbUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const sbKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (sbUrl && sbKey) {
@@ -160,5 +160,9 @@ export async function PATCH(req: NextRequest) {
       }
     }
   }
-  return NextResponse.json({ ok: true, settings: db.settings });
+  return NextResponse.json({
+    ok: true,
+    settings: db.settings,
+    isCurrentlyOpen: isRegistrationCurrentlyOpen(db.settings),
+  });
 }
