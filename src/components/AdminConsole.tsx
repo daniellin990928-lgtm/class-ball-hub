@@ -1518,7 +1518,7 @@ export default function AdminConsole({
           </div>
         )}
 
-        {!data.settings.isOpen && (
+        {!data.isCurrentlyOpen && (
           <div className="banner danger">
             <Lock size={18} style={{ flexShrink: 0, marginTop: 2 }} />
             <div style={{ flex: 1, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -1576,10 +1576,10 @@ export default function AdminConsole({
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <button
                     type="button"
-                    className={`btn btn-sm ${data.settings.isOpen ? "btn-secondary" : "btn-success"}`}
+                    className={`btn btn-sm ${data.isCurrentlyOpen ? "btn-secondary" : "btn-success"}`}
                     onClick={handleToggleOpenNow}
                   >
-                    {data.settings.isOpen ? (
+                    {data.isCurrentlyOpen ? (
                       <>
                         <Lock size={15} /> {t.lockSystemBtn}
                       </>
