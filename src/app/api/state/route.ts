@@ -41,6 +41,7 @@ export async function GET(req: NextRequest) {
         className: db.settings.className,
         isOpen: db.settings.isOpen,
         scheduleEnabled: db.settings.scheduleEnabled,
+        manualOverride: db.settings.manualOverride || "auto",
         openDay: db.settings.openDay,
         openTime: db.settings.openTime,
         closeDay: db.settings.closeDay,

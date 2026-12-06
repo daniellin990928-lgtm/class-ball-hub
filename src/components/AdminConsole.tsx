@@ -682,13 +682,29 @@ export default function AdminConsole({
     }
   };
 
+  const formatScheduleDeadlines = (s: AppSettings) => {
+    const wins =
+      s.scheduleWindows && s.scheduleWindows.length > 0
+        ? s.scheduleWindows
+        : [
+            {
+              id: "default",
+              openDay: s.openDay,
+              openTime: s.openTime,
+              closeDay: s.closeDay,
+              closeTime: s.closeTime,
+            },
+          ];
+    return wins.map((w) => `${DAY_NAMES[w.closeDay]} ${w.closeTime}`).join(" / ");
+  };
+
   const copyAnnouncementText = () => {
     if (!data || !settingsDraft) return;
     const origin =
       settingsDraft.siteUrl ||
       (typeof window !== "undefined" ? window.location.origin : "");
     const deadline = settingsDraft.scheduleEnabled
-      ? `${DAY_NAMES[settingsDraft.closeDay]} ${settingsDraft.closeTime}`
+      ? formatScheduleDeadlines(settingsDraft)
       : "登記截止";
     const msg =
       settingsDraft.lineMessageTemplate.replace("{deadline}", deadline) +
@@ -2774,7 +2790,7 @@ export default function AdminConsole({
                     {`${settingsDraft.lineMessageTemplate.replace(
                       "{deadline}",
                       settingsDraft.scheduleEnabled
-                        ? `${DAY_NAMES[settingsDraft.closeDay]} ${settingsDraft.closeTime}`
+                        ? formatScheduleDeadlines(settingsDraft)
                         : "登記截止"
                     )}\n\n👉 立即登記借球：\n${
                       settingsDraft.siteUrl ||

@@ -44,6 +44,7 @@ interface PublicState {
     className: string;
     isOpen: boolean;
     scheduleEnabled: boolean;
+    manualOverride?: "auto" | "open" | "closed";
     openDay: number;
     openTime: string;
     closeDay: number;
@@ -562,7 +563,10 @@ export default function StudentPortal() {
           <div className="banner danger">
             <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
             <div>
-              {!data.settings.isOpen ? st.lockedMsg : st.scheduleClosedMsg}
+              {data.settings.manualOverride === "closed" ||
+              (!data.settings.scheduleEnabled && !data.settings.isOpen)
+                ? st.lockedMsg
+                : st.scheduleClosedMsg}
             </div>
           </div>
         )}

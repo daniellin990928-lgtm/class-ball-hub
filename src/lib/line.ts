@@ -60,6 +60,24 @@ export async function replyLineMessage(
   });
 }
 
+function formatDeadlineWindows(settings: AppSettings): string {
+  const windows =
+    settings.scheduleWindows && settings.scheduleWindows.length > 0
+      ? settings.scheduleWindows
+      : [
+          {
+            id: "default",
+            openDay: settings.openDay,
+            openTime: settings.openTime,
+            closeDay: settings.closeDay,
+            closeTime: settings.closeTime,
+          },
+        ];
+  return windows
+    .map((w) => `${formatDayName(w.closeDay)} ${w.closeTime}`)
+    .join(" / ");
+}
+
 export function buildLineAnnouncementText(
   settings: AppSettings,
   todayEvents: ScheduledEvent[],
@@ -67,7 +85,7 @@ export function buildLineAnnouncementText(
   siteUrl: string
 ): string {
   const deadlineText = settings.scheduleEnabled
-    ? `${formatDayName(settings.closeDay)} ${settings.closeTime}`
+    ? formatDeadlineWindows(settings)
     : "登記截止";
 
   let text = settings.lineMessageTemplate.replace("{deadline}", deadlineText);
@@ -99,15 +117,14 @@ export function buildReminderFlexMessage(
   ballTypes: BallType[],
   siteUrl: string
 ) {
+  const deadlineStr = formatDeadlineWindows(settings);
   const deadlineText = settings.scheduleEnabled
-    ? `${formatDayName(settings.closeDay)} ${settings.closeTime} 截止`
+    ? `${deadlineStr} 截止`
     : "開放登記中";
 
   const bodyText = settings.lineMessageTemplate.replace(
     "{deadline}",
-    settings.scheduleEnabled
-      ? `${formatDayName(settings.closeDay)} ${settings.closeTime}`
-      : "截止時間"
+    settings.scheduleEnabled ? deadlineStr : "截止時間"
   );
 
   const ballMap = new Map(ballTypes.map((b) => [b.id, b]));
