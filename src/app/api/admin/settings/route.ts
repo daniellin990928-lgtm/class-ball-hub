@@ -11,6 +11,11 @@ export async function PATCH(req: NextRequest) {
   const db = await readDb();
 
   const prevMediaUrl = db.settings.popupNotice?.mediaUrl || "";
+  const prevMediaItems = db.settings.popupNotice?.mediaItems || [];
+  const prevMediaSignature = JSON.stringify([
+    prevMediaUrl,
+    ...prevMediaItems.map((m) => m.url),
+  ]);
 
   db.settings = {
     ...db.settings,
@@ -105,36 +110,61 @@ export async function PATCH(req: NextRequest) {
       ? { siteLang: body.siteLang }
       : {}),
     ...(body.popupNotice !== undefined
-      ? {
-          popupNotice: {
-            enabled: Boolean(body.popupNotice.enabled),
-            title: String(body.popupNotice.title || "").trim(),
-            message: String(body.popupNotice.message || ""),
-            mediaType:
-              body.popupNotice.mediaType === "image" ||
-              body.popupNotice.mediaType === "video"
-                ? body.popupNotice.mediaType
-                : "none",
-            mediaUrl:
-              body.popupNotice.mediaType === "none"
-                ? ""
-                : String(body.popupNotice.mediaUrl || "").trim(),
-            requireCompletion: Boolean(body.popupNotice.requireCompletion),
-            requireVideoEnd: Boolean(body.popupNotice.requireVideoEnd),
-            minReadSeconds: Math.max(
-              0,
-              Math.min(300, Math.floor(Number(body.popupNotice.minReadSeconds) || 0))
-            ),
-          },
-        }
+      ? (() => {
+          const pn = body.popupNotice as Record<string, unknown>;
+          const rawItems = Array.isArray(pn.mediaItems)
+            ? (pn.mediaItems as Array<Record<string, unknown>>)
+                .slice(0, 10)
+                .map((m, idx) => ({
+                  id: String(m.id || `m_${idx + 1}`).slice(0, 40),
+                  type: (m.type === "video" ? "video" : "image") as "image" | "video",
+                  url: String(m.url || "").trim(),
+                }))
+                .filter((m) => Boolean(m.url))
+            : [];
+          const legacyType: "none" | "image" | "video" =
+            pn.mediaType === "image" || pn.mediaType === "video"
+              ? pn.mediaType
+              : "none";
+          const legacyUrl =
+            legacyType === "none" ? "" : String(pn.mediaUrl || "").trim();
+          const finalItems: Array<{ id: string; type: "image" | "video"; url: string }> =
+            rawItems.length > 0
+              ? rawItems
+              : legacyUrl && legacyType !== "none"
+                ? [{ id: "m_1", type: legacyType, url: legacyUrl }]
+                : [];
+          const first = finalItems[0];
+          return {
+            popupNotice: {
+              enabled: Boolean(pn.enabled),
+              title: String(pn.title || "").trim(),
+              message: String(pn.message || ""),
+              mediaType: first ? first.type : ("none" as const),
+              mediaUrl: first ? first.url : "",
+              mediaItems: finalItems,
+              requireCompletion: Boolean(pn.requireCompletion),
+              requireVideoEnd: Boolean(pn.requireVideoEnd),
+              minReadSeconds: Math.max(
+                0,
+                Math.min(300, Math.floor(Number(pn.minReadSeconds) || 0))
+              ),
+            },
+          };
+        })()
       : {}),
   };
 
   await writeDb(db);
 
-  // Clean up old & any orphaned files from Supabase Storage popup-media bucket when media URL changed
+  // Clean up old & any orphaned files from Supabase Storage popup-media bucket when media list changed
   const nextMediaUrl = db.settings.popupNotice?.mediaUrl || "";
-  if (prevMediaUrl !== nextMediaUrl) {
+  const nextMediaItems = db.settings.popupNotice?.mediaItems || [];
+  const nextMediaSignature = JSON.stringify([
+    nextMediaUrl,
+    ...nextMediaItems.map((m) => m.url),
+  ]);
+  if (prevMediaSignature !== nextMediaSignature) {
     const sbUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const sbKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (sbUrl && sbKey) {
@@ -143,15 +173,24 @@ export async function PATCH(req: NextRequest) {
         const supabase = createClient(sbUrl, sbKey, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
-        const activeName = nextMediaUrl.includes("/popup-media/")
-          ? nextMediaUrl.split("/popup-media/")[1]?.split("?")[0] || ""
-          : "";
+        const activeNames = new Set<string>();
+        for (const u of [nextMediaUrl, ...nextMediaItems.map((m) => m.url)]) {
+          if (u && u.includes("/popup-media/")) {
+            const name = u.split("/popup-media/")[1]?.split("?")[0];
+            if (name) activeNames.add(name);
+          }
+        }
         const { data: files } = await supabase.storage
           .from("popup-media")
           .list("", { limit: 100 });
         const toRemove = (files || [])
           .map((f) => f.name)
-          .filter((name) => name && name !== ".emptyFolderPlaceholder" && name !== activeName);
+          .filter(
+            (name) =>
+              name &&
+              name !== ".emptyFolderPlaceholder" &&
+              !activeNames.has(name)
+          );
         if (toRemove.length > 0) {
           await supabase.storage.from("popup-media").remove(toRemove);
         }

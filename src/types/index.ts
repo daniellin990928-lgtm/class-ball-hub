@@ -42,12 +42,19 @@ export interface BorrowArchive {
   note: string;
 }
 
+export interface PopupMediaItem {
+  id: string;
+  type: "image" | "video";
+  url: string;
+}
+
 export interface PopupNoticeConfig {
   enabled: boolean;
   title: string;
   message: string;
   mediaType: "none" | "image" | "video";
   mediaUrl: string;
+  mediaItems?: PopupMediaItem[];
   requireCompletion: boolean;
   requireVideoEnd: boolean;
   minReadSeconds: number;

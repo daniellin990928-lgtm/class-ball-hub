@@ -43,6 +43,7 @@ import {
   BallType,
   BorrowArchive,
   ErrorLogEntry,
+  PopupMediaItem,
   Registration,
   RegistrationStatus,
   ScheduledEvent,
@@ -163,6 +164,7 @@ export default function AdminConsole({
     type: "success" | "danger" | "info";
     text: string;
   } | null>(null);
+  const [popupUrlInput, setPopupUrlInput] = useState("");
 
   const t = ADMIN_I18N[lang];
 
@@ -1048,9 +1050,26 @@ export default function AdminConsole({
     });
   };
 
+  const getPopupMediaList = (
+    pn?: AppSettings["popupNotice"]
+  ): PopupMediaItem[] => {
+    if (!pn) return [];
+    if (pn.mediaItems && pn.mediaItems.length > 0) return pn.mediaItems;
+    if (pn.mediaUrl && pn.mediaType !== "none") {
+      return [{ id: "m_1", type: pn.mediaType, url: pn.mediaUrl }];
+    }
+    return [];
+  };
+
   const cleanupUnsavedMedia = (oldUrl: string) => {
-    const savedUrl = data?.settings.popupNotice?.mediaUrl || "";
-    if (oldUrl && oldUrl !== savedUrl && oldUrl.includes("/popup-media/")) {
+    const savedList = getPopupMediaList(data?.settings.popupNotice);
+    const savedUrls = new Set(
+      [
+        data?.settings.popupNotice?.mediaUrl || "",
+        ...savedList.map((m) => m.url),
+      ].filter(Boolean)
+    );
+    if (oldUrl && !savedUrls.has(oldUrl) && oldUrl.includes("/popup-media/")) {
       void fetch("/api/admin/media/upload-url", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
@@ -1059,269 +1078,301 @@ export default function AdminConsole({
     }
   };
 
+  const appendPopupMediaItem = (item: PopupMediaItem) => {
+    setSettingsDraft((prev) => {
+      if (!prev) return prev;
+      const currPopup = prev.popupNotice || {
+        enabled: false,
+        title: "📢 康樂股長重要通知",
+        message: "",
+        mediaType: "none" as const,
+        mediaUrl: "",
+        mediaItems: [],
+        requireCompletion: false,
+        requireVideoEnd: false,
+        minReadSeconds: 5,
+      };
+      const existing = getPopupMediaList(currPopup);
+      const nextList = [...existing, item].slice(0, 10);
+      const first = nextList[0];
+      return {
+        ...prev,
+        popupNotice: {
+          ...currPopup,
+          mediaType: first ? first.type : "none",
+          mediaUrl: first ? first.url : "",
+          mediaItems: nextList,
+        },
+      };
+    });
+  };
+
+  const readFileAsDataUrl = (blob: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error("FileReader error"));
+      reader.readAsDataURL(blob);
+    });
+
+  const compressImageDataUrl = (dataUrl: string): Promise<string> =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 1000;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
+      };
+      img.src = dataUrl;
+    });
+
   const handlePopupMediaFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
-    const file = e.target.files?.[0];
-    if (!file || !settingsDraft) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0 || !settingsDraft) return;
     const isEn = lang === "en";
     setVideoStatusMsg(null);
-    const currPopup = settingsDraft.popupNotice || {
-      enabled: false,
-      title: "",
-      message: "",
-      mediaType: "none" as const,
-      mediaUrl: "",
-      requireCompletion: false,
-      requireVideoEnd: false,
-      minReadSeconds: 5,
-    };
 
-    const isImage =
-      file.type.startsWith("image/") ||
-      /\.(jpg|jpeg|png|gif|webp|heic)$/i.test(file.name);
-    const isVideo =
-      file.type.startsWith("video/") ||
-      /\.(mp4|mov|m4v|webm|avi|3gp|3g2|mkv|mpeg|mpg|ts|flv|wmv)$/i.test(file.name);
-
-    try {
-      if (isImage) {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const img = new Image();
-          img.onload = () => {
-            const maxW = 1000;
-            const scale = img.width > maxW ? maxW / img.width : 1;
-            const canvas = document.createElement("canvas");
-            canvas.width = Math.round(img.width * scale);
-            canvas.height = Math.round(img.height * scale);
-            const ctx = canvas.getContext("2d");
-            ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
-            const compressed = canvas.toDataURL("image/jpeg", 0.78);
-            setSettingsDraft({
-              ...settingsDraft,
-              popupNotice: { ...currPopup, mediaType: "image", mediaUrl: compressed },
-            });
-            const msg = isEn
-              ? "Image compressed & loaded! Click Save."
-              : "圖片已壓縮載入！記得按「儲存彈出通知設定」。";
-            setVideoStatusMsg({ type: "success", text: msg });
-            notify("success", msg);
-          };
-          img.src = String(reader.result);
-        };
-        reader.readAsDataURL(file);
-        return;
-      }
-
-      if (!isVideo) {
-        const msg = isEn ? "Unsupported file type." : "僅支援圖片或影片檔案。";
-        setVideoStatusMsg({ type: "danger", text: msg });
-        notify("danger", msg);
-        return;
-      }
-
-      // Pre-warm AudioContext synchronously inside user gesture if audio is requested
-      let prewarmAudioCtx: AudioContext | null = null;
-      if (includeVideoAudio) {
-        try {
-          const AudioCtx =
-            window.AudioContext ||
-            (window as unknown as { webkitAudioContext?: typeof AudioContext })
-              .webkitAudioContext;
-          if (AudioCtx) {
-            prewarmAudioCtx = new AudioCtx();
-            prewarmAudioCtx.resume().catch(() => {});
-          }
-        } catch {
-          prewarmAudioCtx = null;
-        }
-      }
-
-      let targetBlob: Blob = file;
-      const shouldCompress720p = file.size > 35 * 1024 * 1024 || !includeVideoAudio;
-
-      if (shouldCompress720p) {
-        setVideoCompressing(true);
-        setVideoProgress(0);
-        setVideoStatusMsg({
-          type: "info",
-          text: isEn
-            ? "Compressing video to 720p..."
-            : "正在將影片壓縮為 720p...",
-        });
-        try {
-          const compressed = await compressVideoInBrowser(
-            file,
-            includeVideoAudio,
-            prewarmAudioCtx,
-            (pct) => setVideoProgress(pct)
-          );
-          prewarmAudioCtx = null;
-          if (!includeVideoAudio || compressed.size < file.size) {
-            targetBlob = compressed;
-          }
-        } catch {
-          if (prewarmAudioCtx) {
-            prewarmAudioCtx.close().catch(() => {});
-            prewarmAudioCtx = null;
-          }
-          // Retry once without audio if audio capture failed on this browser
-          let retrySucceeded = false;
-          if (includeVideoAudio) {
-            try {
-              setVideoProgress(0);
-              const compressedMuted = await compressVideoInBrowser(
-                file,
-                false,
-                null,
-                (pct) => setVideoProgress(pct)
-              );
-              if (compressedMuted.size < file.size) {
-                targetBlob = compressedMuted;
-                retrySucceeded = true;
-              }
-            } catch {
-              // handled below
-            }
-          }
-          if (!retrySucceeded && file.size > 48 * 1024 * 1024) {
-            const msg = isEn
-              ? "Auto-compression failed and video exceeds 48MB. Please trim it shorter or paste an MP4 URL."
-              : "此瀏覽器無法自動壓縮且影片超過 48MB，請稍微剪短或直接貼上 MP4 網址。";
-            setVideoStatusMsg({ type: "danger", text: msg });
-            notify("danger", msg);
-            return;
-          }
-        } finally {
-          setVideoCompressing(false);
-        }
-      } else if (prewarmAudioCtx) {
-        prewarmAudioCtx.close().catch(() => {});
-        prewarmAudioCtx = null;
-      }
-
-      const rawExt = file.name.split(".").pop()?.toLowerCase() || "mp4";
-      const finalExt = targetBlob.type.includes("webm")
-        ? "webm"
-        : targetBlob.type.includes("mp4")
-          ? "mp4"
-          : rawExt;
-
-      let uploadMeta: {
-        useDirectStorage: boolean;
-        signedUrl?: string;
-        publicUrl?: string;
-      } = { useDirectStorage: false };
-
+    // Pre-warm AudioContext synchronously inside user gesture if audio is requested
+    let prewarmAudioCtx: AudioContext | null = null;
+    if (includeVideoAudio) {
       try {
-        const metaRes = await fetch("/api/admin/media/upload-url", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ext: finalExt }),
-        });
-        if (metaRes.ok) {
-          uploadMeta = await metaRes.json();
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext;
+        if (AudioCtx) {
+          prewarmAudioCtx = new AudioCtx();
+          prewarmAudioCtx.resume().catch(() => {});
         }
       } catch {
-        // Fallback to base64 flow if endpoint unreachable
+        prewarmAudioCtx = null;
       }
+    }
 
-      if (uploadMeta.useDirectStorage && uploadMeta.signedUrl && uploadMeta.publicUrl) {
-        if (targetBlob.size > 48 * 1024 * 1024) {
-          const sizeMb = (targetBlob.size / (1024 * 1024)).toFixed(1);
-          const msg = isEn
-            ? `Video is ${sizeMb}MB (limit 48MB). Please trim the video shorter or paste an MP4 URL.`
-            : `影片為 ${sizeMb}MB（上限 48MB），請稍微剪短或直接貼上 MP4 網址。`;
-          setVideoStatusMsg({ type: "danger", text: msg });
-          notify("danger", msg);
-          return;
-        }
+    try {
+      for (const file of files) {
+        const isImage =
+          file.type.startsWith("image/") ||
+          /\.(jpg|jpeg|png|gif|webp|heic)$/i.test(file.name);
+        const isVideo =
+          file.type.startsWith("video/") ||
+          /\.(mp4|mov|m4v|webm|avi|3gp|3g2|mkv|mpeg|mpg|ts|flv|wmv)$/i.test(
+            file.name
+          );
 
-        setVideoStatusMsg({
-          type: "info",
-          text: isEn ? "Uploading 720p video to cloud..." : "正在上傳 720p 影片至雲端...",
-        });
-
-        try {
-          const putRes = await fetch(uploadMeta.signedUrl, {
-            method: "PUT",
-            headers: { "Content-Type": targetBlob.type || "video/mp4" },
-            body: targetBlob,
-          });
-          if (!putRes.ok) {
-            throw new Error(`Upload failed (${putRes.status})`);
-          }
-          cleanupUnsavedMedia(currPopup.mediaUrl);
-          setSettingsDraft({
-            ...settingsDraft,
-            popupNotice: {
-              ...currPopup,
-              mediaType: "video",
-              mediaUrl: uploadMeta.publicUrl,
-            },
+        if (isImage) {
+          const rawUrl = await readFileAsDataUrl(file);
+          const compressed = await compressImageDataUrl(rawUrl);
+          appendPopupMediaItem({
+            id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            type: "image",
+            url: compressed,
           });
           const msg = isEn
-            ? "720p video uploaded! Remember to click Save Popup Notice."
-            : "720p 影片已上傳完成！記得按「儲存彈出通知設定」。";
+            ? "Image compressed & added! Click Save."
+            : "圖片已壓縮加入！記得按「儲存彈出通知設定」。";
           setVideoStatusMsg({ type: "success", text: msg });
           notify("success", msg);
-        } catch {
+          continue;
+        }
+
+        if (!isVideo) {
           const msg = isEn
-            ? "Direct video upload failed. Please try again or paste an MP4 URL."
-            : "影片直傳失敗，請重試或直接貼上 MP4 網址。";
+            ? `Unsupported file type: ${file.name}`
+            : `不支援的檔案格式：${file.name}`;
           setVideoStatusMsg({ type: "danger", text: msg });
           notify("danger", msg);
+          continue;
         }
-        return;
-      }
 
-      // Fallback: local dev or no Supabase Storage configured -> base64 Data URL
-      if (!shouldCompress720p && targetBlob.size > 2.4 * 1024 * 1024) {
-        setVideoCompressing(true);
-        setVideoProgress(0);
+        let targetBlob: Blob = file;
+        const shouldCompress720p =
+          file.size > 35 * 1024 * 1024 || !includeVideoAudio;
+
+        if (shouldCompress720p) {
+          setVideoCompressing(true);
+          setVideoProgress(0);
+          setVideoStatusMsg({
+            type: "info",
+            text: isEn
+              ? `Compressing ${file.name} to 720p...`
+              : `正在將 ${file.name} 壓縮為 720p...`,
+          });
+          try {
+            const compressed = await compressVideoInBrowser(
+              file,
+              includeVideoAudio,
+              prewarmAudioCtx,
+              (pct) => setVideoProgress(pct)
+            );
+            prewarmAudioCtx = null;
+            if (!includeVideoAudio || compressed.size < file.size) {
+              targetBlob = compressed;
+            }
+          } catch {
+            if (prewarmAudioCtx) {
+              prewarmAudioCtx.close().catch(() => {});
+              prewarmAudioCtx = null;
+            }
+            let retrySucceeded = false;
+            if (includeVideoAudio) {
+              try {
+                setVideoProgress(0);
+                const compressedMuted = await compressVideoInBrowser(
+                  file,
+                  false,
+                  null,
+                  (pct) => setVideoProgress(pct)
+                );
+                if (compressedMuted.size < file.size) {
+                  targetBlob = compressedMuted;
+                  retrySucceeded = true;
+                }
+              } catch {
+                // handled below
+              }
+            }
+            if (!retrySucceeded && file.size > 48 * 1024 * 1024) {
+              const msg = isEn
+                ? "Auto-compression failed and video exceeds 48MB. Please trim it shorter or paste an MP4 URL."
+                : "此瀏覽器無法自動壓縮且影片超過 48MB，請稍微剪短或直接貼上 MP4 網址。";
+              setVideoStatusMsg({ type: "danger", text: msg });
+              notify("danger", msg);
+              continue;
+            }
+          } finally {
+            setVideoCompressing(false);
+          }
+        }
+
+        const rawExt = file.name.split(".").pop()?.toLowerCase() || "mp4";
+        const finalExt = targetBlob.type.includes("webm")
+          ? "webm"
+          : targetBlob.type.includes("mp4")
+            ? "mp4"
+            : rawExt;
+
+        let uploadMeta: {
+          useDirectStorage: boolean;
+          signedUrl?: string;
+          publicUrl?: string;
+        } = { useDirectStorage: false };
+
         try {
-          const compressed = await compressVideoInBrowser(
-            file,
-            includeVideoAudio,
-            null,
-            (pct) => setVideoProgress(pct)
-          );
-          targetBlob = compressed.size < file.size ? compressed : file;
+          const metaRes = await fetch("/api/admin/media/upload-url", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ext: finalExt }),
+          });
+          if (metaRes.ok) {
+            uploadMeta = await metaRes.json();
+          }
         } catch {
-          // handled below by size check
-        } finally {
-          setVideoCompressing(false);
+          // Fallback to base64 flow if endpoint unreachable
         }
-      }
 
-      if (targetBlob.size > 3.2 * 1024 * 1024) {
-        const sizeMb = (targetBlob.size / (1024 * 1024)).toFixed(1);
-        const msg = isEn
-          ? `Video is ${sizeMb}MB (local mode limit 3.2MB). Please trim shorter or paste an MP4 URL.`
-          : `影片為 ${sizeMb}MB（本地模式上限 3.2MB），請稍微剪短或直接貼上 MP4 網址。`;
-        setVideoStatusMsg({ type: "danger", text: msg });
-        notify("danger", msg);
-        return;
-      }
+        if (
+          uploadMeta.useDirectStorage &&
+          uploadMeta.signedUrl &&
+          uploadMeta.publicUrl
+        ) {
+          if (targetBlob.size > 48 * 1024 * 1024) {
+            const sizeMb = (targetBlob.size / (1024 * 1024)).toFixed(1);
+            const msg = isEn
+              ? `Video is ${sizeMb}MB (limit 48MB). Please trim the video shorter or paste an MP4 URL.`
+              : `影片為 ${sizeMb}MB（上限 48MB），請稍微剪短或直接貼上 MP4 網址。`;
+            setVideoStatusMsg({ type: "danger", text: msg });
+            notify("danger", msg);
+            continue;
+          }
 
-      const reader = new FileReader();
-      reader.onload = () => {
-        setSettingsDraft({
-          ...settingsDraft,
-          popupNotice: {
-            ...currPopup,
-            mediaType: "video",
-            mediaUrl: String(reader.result),
-          },
+          setVideoStatusMsg({
+            type: "info",
+            text: isEn
+              ? "Uploading 720p video to cloud..."
+              : "正在上傳 720p 影片至雲端...",
+          });
+
+          try {
+            const putRes = await fetch(uploadMeta.signedUrl, {
+              method: "PUT",
+              headers: { "Content-Type": targetBlob.type || "video/mp4" },
+              body: targetBlob,
+            });
+            if (!putRes.ok) {
+              throw new Error(`Upload failed (${putRes.status})`);
+            }
+            appendPopupMediaItem({
+              id: `vid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              type: "video",
+              url: uploadMeta.publicUrl,
+            });
+            const msg = isEn
+              ? "720p video uploaded & added! Remember to click Save Popup Notice."
+              : "720p 影片已上傳並加入！記得按「儲存彈出通知設定」。";
+            setVideoStatusMsg({ type: "success", text: msg });
+            notify("success", msg);
+          } catch {
+            const msg = isEn
+              ? "Direct video upload failed. Please try again or paste an MP4 URL."
+              : "影片直傳失敗，請重試或直接貼上 MP4 網址。";
+            setVideoStatusMsg({ type: "danger", text: msg });
+            notify("danger", msg);
+          }
+          continue;
+        }
+
+        // Fallback: local dev or no Supabase Storage configured -> base64 Data URL
+        if (!shouldCompress720p && targetBlob.size > 2.4 * 1024 * 1024) {
+          setVideoCompressing(true);
+          setVideoProgress(0);
+          try {
+            const compressed = await compressVideoInBrowser(
+              file,
+              includeVideoAudio,
+              null,
+              (pct) => setVideoProgress(pct)
+            );
+            targetBlob = compressed.size < file.size ? compressed : file;
+          } catch {
+            // handled below by size check
+          } finally {
+            setVideoCompressing(false);
+          }
+        }
+
+        if (targetBlob.size > 3.2 * 1024 * 1024) {
+          const sizeMb = (targetBlob.size / (1024 * 1024)).toFixed(1);
+          const msg = isEn
+            ? `Video is ${sizeMb}MB (local mode limit 3.2MB). Please trim shorter or paste an MP4 URL.`
+            : `影片為 ${sizeMb}MB（本地模式上限 3.2MB），請稍微剪短或直接貼上 MP4 網址。`;
+          setVideoStatusMsg({ type: "danger", text: msg });
+          notify("danger", msg);
+          continue;
+        }
+
+        const dataUrl = await readFileAsDataUrl(targetBlob);
+        appendPopupMediaItem({
+          id: `vid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          type: "video",
+          url: dataUrl,
         });
         const msg = isEn
-          ? "Video ready! Remember to click Save Popup Notice."
-          : "影片已壓縮載入完成！記得按「儲存彈出通知設定」。";
+          ? "Video added! Remember to click Save Popup Notice."
+          : "影片已壓縮並加入！記得按「儲存彈出通知設定」。";
         setVideoStatusMsg({ type: "success", text: msg });
         notify("success", msg);
-      };
-      reader.readAsDataURL(targetBlob);
+      }
     } finally {
+      if (prewarmAudioCtx) {
+        (prewarmAudioCtx as AudioContext).close().catch(() => {});
+      }
       if (inputEl) inputEl.value = "";
     }
   };
@@ -2478,6 +2529,7 @@ export default function AdminConsole({
                     <input
                       id="popupFile"
                       type="file"
+                      multiple
                       accept="image/*,video/*,.mov,.mp4,.m4v,.webm,.3gp,.avi,.mkv"
                       className="input"
                       disabled={videoCompressing}
@@ -2530,113 +2582,183 @@ export default function AdminConsole({
                   <div className="field">
                     <label htmlFor="popupMediaUrl">
                       {lang === "en"
-                        ? "Or Paste Image / MP4 URL"
-                        : "或直接貼上圖片 / MP4 影片網址"}
+                        ? "Or Add Image / Video URL (Multiple allowed)"
+                        : "或貼上圖片 / 影片網址（可新增多個）"}
                     </label>
                     <div className="input-row">
                       <input
                         id="popupMediaUrl"
                         className="input"
-                        value={pn.mediaUrl.startsWith("data:") ? "" : pn.mediaUrl}
-                        onChange={(e) => {
-                          const val = e.target.value.trim();
-                          if (!val) cleanupUnsavedMedia(pn.mediaUrl);
-                          const isVid = /\.(mp4|mov|m4v|webm|3gp|avi|mkv)(\?|$)/i.test(val);
-                          updatePopup({
-                            mediaUrl: val,
-                            mediaType: !val ? "none" : isVid ? "video" : "image",
-                          });
+                        value={popupUrlInput}
+                        onChange={(e) => setPopupUrlInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            const val = popupUrlInput.trim();
+                            if (!val) return;
+                            const isVid = /\.(mp4|mov|m4v|webm|3gp|avi|mkv)(\?|$)/i.test(val);
+                            appendPopupMediaItem({
+                              id: `url_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                              type: isVid ? "video" : "image",
+                              url: val,
+                            });
+                            setPopupUrlInput("");
+                          }
                         }}
                         placeholder="https://..."
                       />
-                      {pn.mediaUrl && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => {
-                            cleanupUnsavedMedia(pn.mediaUrl);
-                            updatePopup({ mediaUrl: "", mediaType: "none" });
-                          }}
-                        >
-                          {lang === "en" ? "Clear" : "清除"}
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          const val = popupUrlInput.trim();
+                          if (!val) return;
+                          const isVid = /\.(mp4|mov|m4v|webm|3gp|avi|mkv)(\?|$)/i.test(val);
+                          appendPopupMediaItem({
+                            id: `url_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                            type: isVid ? "video" : "image",
+                            url: val,
+                          });
+                          setPopupUrlInput("");
+                        }}
+                      >
+                        <Plus size={14} /> {lang === "en" ? "Add" : "加入"}
+                      </button>
                     </div>
                   </div>
                 </div>
 
-                {pn.mediaUrl && (
-                  <div
-                    style={{
-                      marginBottom: 14,
-                      padding: 10,
-                      borderRadius: "var(--radius-md)",
-                      border: "1px solid var(--border)",
-                      background: "var(--surface-muted)",
-                    }}
-                  >
+                {(() => {
+                  const mediaList = getPopupMediaList(pn);
+                  if (mediaList.length === 0) return null;
+                  return (
                     <div
                       style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                        marginBottom: 8,
+                        marginBottom: 14,
+                        padding: 10,
+                        borderRadius: "var(--radius-md)",
+                        border: "1px solid var(--border)",
+                        background: "var(--surface-muted)",
                       }}
                     >
-                      <span className="helper-text">
-                        {pn.mediaUrl.startsWith("data:")
-                          ? lang === "en"
-                            ? `Compressed size: ~${Math.round((pn.mediaUrl.length * 0.75) / 1024)} KB`
-                            : `已壓縮大小：約 ${Math.round((pn.mediaUrl.length * 0.75) / 1024)} KB`
-                          : lang === "en"
-                            ? "External media URL"
-                            : "外部媒體網址"}
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-sm"
-                        onClick={() => {
-                          cleanupUnsavedMedia(pn.mediaUrl);
-                          updatePopup({
-                            mediaUrl: "",
-                            mediaType: "none",
-                            requireVideoEnd: false,
-                          });
-                          const fileInput = document.getElementById("popupFile") as HTMLInputElement | null;
-                          if (fileInput) fileInput.value = "";
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          marginBottom: 10,
                         }}
                       >
-                        <X size={14} />{" "}
-                        {lang === "en"
-                          ? "Remove Media (Text Only)"
-                          : "✕ 移除圖片／影片（改回純文字）"}
-                      </button>
+                        <strong style={{ fontSize: "0.86rem" }}>
+                          {lang === "en"
+                            ? `Attached Media (${mediaList.length})`
+                            : `已附加媒體（共 ${mediaList.length} 項）`}
+                        </strong>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() => {
+                            mediaList.forEach((m) => cleanupUnsavedMedia(m.url));
+                            updatePopup({
+                              mediaUrl: "",
+                              mediaType: "none",
+                              mediaItems: [],
+                              requireVideoEnd: false,
+                            });
+                            const fileInput = document.getElementById("popupFile") as HTMLInputElement | null;
+                            if (fileInput) fileInput.value = "";
+                          }}
+                        >
+                          <X size={14} />{" "}
+                          {lang === "en"
+                            ? "Remove All (Text Only)"
+                            : "✕ 全部移除（改回純文字）"}
+                        </button>
+                      </div>
+
+                      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                        {mediaList.map((item, idx) => (
+                          <div
+                            key={item.id || idx}
+                            style={{
+                              padding: 8,
+                              borderRadius: "var(--radius-sm)",
+                              border: "1px solid var(--border)",
+                              background: "var(--surface, #fff)",
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 8,
+                                marginBottom: 6,
+                              }}
+                            >
+                              <span className="helper-text">
+                                #{idx + 1}{" "}
+                                {item.type === "video"
+                                  ? lang === "en"
+                                    ? "Video"
+                                    : "影片"
+                                  : lang === "en"
+                                    ? "Image"
+                                    : "圖片"}
+                                {item.url.startsWith("data:")
+                                  ? ` (~${Math.round((item.url.length * 0.75) / 1024)} KB)`
+                                  : ""}
+                              </span>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                style={{ color: "var(--danger)" }}
+                                onClick={() => {
+                                  cleanupUnsavedMedia(item.url);
+                                  const nextList = mediaList.filter((_, i) => i !== idx);
+                                  const first = nextList[0];
+                                  updatePopup({
+                                    mediaItems: nextList,
+                                    mediaType: first ? first.type : "none",
+                                    mediaUrl: first ? first.url : "",
+                                    requireVideoEnd: nextList.some((m) => m.type === "video")
+                                      ? pn.requireVideoEnd
+                                      : false,
+                                  });
+                                }}
+                              >
+                                <X size={14} /> {lang === "en" ? "Remove" : "移除"}
+                              </button>
+                            </div>
+                            {item.type === "image" ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={item.url}
+                                alt={`Preview ${idx + 1}`}
+                                style={{
+                                  maxHeight: 160,
+                                  borderRadius: "var(--radius-sm)",
+                                  border: "1px solid var(--border)",
+                                }}
+                              />
+                            ) : (
+                              <video
+                                src={item.url}
+                                controls
+                                style={{
+                                  maxHeight: 160,
+                                  borderRadius: "var(--radius-sm)",
+                                  background: "#000",
+                                }}
+                              />
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                    {pn.mediaType === "image" ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={pn.mediaUrl}
-                        alt="Preview"
-                        style={{
-                          maxHeight: 160,
-                          borderRadius: "var(--radius-sm)",
-                          border: "1px solid var(--border)",
-                        }}
-                      />
-                    ) : (
-                      <video
-                        src={pn.mediaUrl}
-                        controls
-                        style={{
-                          maxHeight: 160,
-                          borderRadius: "var(--radius-sm)",
-                          background: "#000",
-                        }}
-                      />
-                    )}
-                  </div>
-                )}
+                  );
+                })()}
 
                 <div
                   style={{

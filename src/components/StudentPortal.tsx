@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import {
   BallType,
+  PopupMediaItem,
   PopupNoticeConfig,
   Registration,
   ScheduleWindow,
@@ -88,6 +89,403 @@ function renderTextWithLinks(text: string) {
   });
 }
 
+function PopupVideoPlayer({
+  item,
+  lang,
+  needVideo,
+  onComplete,
+}: {
+  item: PopupMediaItem;
+  lang: "zh" | "en";
+  needVideo: boolean;
+  onComplete: (id: string) => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [videoEnded, setVideoEnded] = useState(false);
+  const [videoError, setVideoError] = useState(false);
+  const [videoMuted, setVideoMuted] = useState(false);
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const [videoTime, setVideoTime] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(0);
+  const maxWatchedTimeRef = useRef(0);
+  const watchedSecondsRef = useRef(0);
+  const lastWallTickRef = useRef(0);
+
+  const blobUrl = useMemo(() => {
+    if (typeof window === "undefined" || !item.url.startsWith("data:")) {
+      return null;
+    }
+    try {
+      const [header, b64] = item.url.split(",");
+      const mimeMatch = header.match(/data:([^;]+);base64/);
+      const mime = mimeMatch?.[1] || "video/mp4";
+      const binary = atob(b64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: mime });
+      return URL.createObjectURL(blob);
+    } catch {
+      return null;
+    }
+  }, [item.url]);
+
+  useEffect(() => {
+    return () => {
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+    };
+  }, [blobUrl]);
+
+  useEffect(() => {
+    if (!needVideo || videoError) return;
+
+    if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
+      const ms = navigator.mediaSession;
+      try {
+        ms.setActionHandler("seekto", (details) => {
+          const el = videoRef.current;
+          if (!el) return;
+          const target = details.seekTime ?? 0;
+          if (target <= maxWatchedTimeRef.current + 0.5) {
+            el.currentTime = Math.max(0, target);
+          } else {
+            el.currentTime = maxWatchedTimeRef.current;
+          }
+        });
+        ms.setActionHandler("seekforward", () => {
+          const el = videoRef.current;
+          if (el) el.currentTime = maxWatchedTimeRef.current;
+        });
+        ms.setActionHandler("nexttrack", () => {
+          const el = videoRef.current;
+          if (el) el.currentTime = maxWatchedTimeRef.current;
+        });
+      } catch {
+        // Ignore unsupported mediaSession actions
+      }
+    }
+
+    const timer = window.setInterval(() => {
+      const el = videoRef.current;
+      if (!el) return;
+      if (el.playbackRate !== 1) {
+        el.playbackRate = 1;
+      }
+
+      if (el.currentTime > maxWatchedTimeRef.current + 0.8) {
+        el.currentTime = maxWatchedTimeRef.current;
+        lastWallTickRef.current = 0;
+        return;
+      }
+
+      const now = performance.now();
+      if (!el.paused && !el.ended && !el.seeking && el.readyState >= 2) {
+        if (lastWallTickRef.current > 0) {
+          const deltaSec = Math.min(0.25, Math.max(0, (now - lastWallTickRef.current) / 1000));
+          watchedSecondsRef.current += deltaSec;
+          const allowedMax = maxWatchedTimeRef.current + deltaSec * 1.15;
+          if (el.currentTime <= allowedMax + 0.3) {
+            maxWatchedTimeRef.current = Math.max(
+              maxWatchedTimeRef.current,
+              Math.min(el.currentTime, allowedMax)
+            );
+          }
+        }
+        lastWallTickRef.current = now;
+      } else {
+        lastWallTickRef.current = 0;
+      }
+    }, 100);
+
+    return () => {
+      window.clearInterval(timer);
+      if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
+        try {
+          navigator.mediaSession.setActionHandler("seekto", null);
+          navigator.mediaSession.setActionHandler("seekforward", null);
+          navigator.mediaSession.setActionHandler("nexttrack", null);
+        } catch {}
+      }
+    };
+  }, [needVideo, videoError]);
+
+  if (videoError) {
+    return (
+      <div className="banner info" style={{ marginBottom: 0 }}>
+        <span>
+          {lang === "en"
+            ? "⚠️ Video unavailable in this browser. Please finish reading the notice above to close."
+            : "⚠️ 影片無法在此瀏覽器播放，請閱讀上方文字後即可關閉。"}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <video
+        ref={videoRef}
+        src={blobUrl || item.url}
+        controls={!needVideo}
+        controlsList={needVideo ? "nodownload noplaybackrate" : undefined}
+        disablePictureInPicture={needVideo}
+        playsInline
+        muted={videoMuted}
+        preload="auto"
+        onClick={() => {
+          if (!needVideo || !videoRef.current) return;
+          if (videoRef.current.paused) {
+            void videoRef.current.play().catch(() => {});
+          } else {
+            videoRef.current.pause();
+          }
+        }}
+        onLoadedMetadata={(e) => {
+          setVideoDuration(e.currentTarget.duration || 0);
+        }}
+        onPlay={() => setVideoPlaying(true)}
+        onPause={() => setVideoPlaying(false)}
+        onRateChange={(e) => {
+          if (needVideo && e.currentTarget.playbackRate !== 1) {
+            e.currentTarget.playbackRate = 1;
+          }
+        }}
+        onSeeking={(e) => {
+          if (needVideo && e.currentTarget.currentTime > maxWatchedTimeRef.current + 0.8) {
+            e.currentTarget.currentTime = maxWatchedTimeRef.current;
+          }
+        }}
+        onSeeked={(e) => {
+          if (needVideo && e.currentTarget.currentTime > maxWatchedTimeRef.current + 0.8) {
+            e.currentTarget.currentTime = maxWatchedTimeRef.current;
+          }
+        }}
+        onTimeUpdate={(e) => {
+          const el = e.currentTarget;
+          if (needVideo && el.currentTime > maxWatchedTimeRef.current + 0.8) {
+            el.currentTime = maxWatchedTimeRef.current;
+            return;
+          }
+          setVideoTime(
+            needVideo
+              ? Math.min(el.currentTime, maxWatchedTimeRef.current + 0.8)
+              : el.currentTime
+          );
+        }}
+        onEnded={(e) => {
+          const el = e.currentTarget;
+          if (
+            needVideo &&
+            el.duration > 0 &&
+            (maxWatchedTimeRef.current < el.duration - 1.5 ||
+              watchedSecondsRef.current < el.duration - 1.8)
+          ) {
+            el.currentTime = maxWatchedTimeRef.current;
+            setVideoEnded(false);
+            void el.play().catch(() => {});
+            return;
+          }
+          setVideoPlaying(false);
+          setVideoEnded(true);
+          onComplete(item.id);
+        }}
+        onError={() => {
+          setVideoError(true);
+          setVideoEnded(true);
+          onComplete(item.id);
+          const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+          const isBot =
+            (typeof navigator !== "undefined" && navigator.webdriver) ||
+            /HeadlessChrome|bot|crawler|spider/i.test(ua);
+          if (!isBot) {
+            void fetch("/api/error-log", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                source: "StudentPortal:video",
+                message: `Video failed to play in browser (${ua})`,
+              }),
+            });
+          }
+        }}
+        style={{
+          width: "100%",
+          maxHeight: 360,
+          borderRadius: "var(--radius-md)",
+          background: "#000",
+          cursor: needVideo ? "pointer" : "default",
+          display: "block",
+        }}
+      />
+
+      {needVideo && videoEnded && !videoPlaying && (
+        <div
+          style={{
+            position: "relative",
+            marginTop: -56,
+            marginBottom: 16,
+            display: "flex",
+            justifyContent: "center",
+            pointerEvents: "none",
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              const el = videoRef.current;
+              if (!el) return;
+              el.currentTime = 0;
+              setVideoTime(0);
+              void el.play().catch(() => {});
+            }}
+            title={lang === "en" ? "Replay" : "重新播放"}
+            style={{
+              pointerEvents: "auto",
+              width: 44,
+              height: 44,
+              borderRadius: "50%",
+              border: "2px solid rgba(255,255,255,0.85)",
+              background: "rgba(0,0,0,0.68)",
+              color: "#fff",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
+            }}
+          >
+            <RotateCcw size={20} />
+          </button>
+        </div>
+      )}
+
+      {needVideo && (
+        <div style={{ marginTop: 8 }}>
+          <div
+            style={{
+              width: "100%",
+              height: 6,
+              background: "var(--border, #e5e7eb)",
+              borderRadius: 999,
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                width:
+                  videoDuration > 0
+                    ? `${Math.min(100, (videoTime / videoDuration) * 100)}%`
+                    : "0%",
+                height: "100%",
+                background: "var(--primary)",
+                transition: "width 0.2s linear",
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 8,
+          marginTop: 8,
+          padding: "8px 12px",
+          background: "var(--bg-muted, #f3f4f6)",
+          borderRadius: "var(--radius-sm)",
+        }}
+      >
+        {needVideo ? (
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => {
+                const el = videoRef.current;
+                if (!el) return;
+                if (el.paused) {
+                  void el.play().catch(() => {});
+                } else {
+                  el.pause();
+                }
+              }}
+              className="btn btn-primary btn-sm"
+              style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
+            >
+              {videoPlaying ? <Pause size={15} /> : <Play size={15} />}
+              {videoPlaying
+                ? lang === "en"
+                  ? "Pause"
+                  : "暫停"
+                : lang === "en"
+                  ? "Play"
+                  : "播放"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const el = videoRef.current;
+                if (!el) return;
+                el.currentTime = 0;
+                setVideoTime(0);
+                void el.play().catch(() => {});
+              }}
+              className="btn btn-secondary btn-sm"
+              style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
+              title={lang === "en" ? "Replay from start" : "從頭重新播放"}
+            >
+              <RotateCcw size={14} />
+              {lang === "en" ? "Replay" : "重播"}
+            </button>
+            <span
+              style={{
+                fontSize: "0.82rem",
+                color: "var(--text-muted, #6b7280)",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {Math.floor(videoTime / 60)}:
+              {String(Math.floor(videoTime % 60)).padStart(2, "0")}
+              {" / "}
+              {Math.floor(videoDuration / 60)}:
+              {String(Math.floor(videoDuration % 60)).padStart(2, "0")}
+            </span>
+          </div>
+        ) : (
+          <span style={{ fontSize: "0.85rem", fontWeight: 600 }}>
+            {lang === "en" ? "Video Sound" : "影片聲音"}
+          </span>
+        )}
+
+        <button
+          type="button"
+          onClick={() => {
+            const next = !videoMuted;
+            setVideoMuted(next);
+            if (videoRef.current) {
+              videoRef.current.muted = next;
+            }
+          }}
+          className={`btn btn-sm ${videoMuted ? "btn-secondary" : "btn-primary"}`}
+          style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+        >
+          {videoMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+          {videoMuted
+            ? lang === "en"
+              ? "Muted"
+              : "靜音中"
+            : lang === "en"
+              ? "Sound On"
+              : "聲音已開啟"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function StudentPortal() {
   const [data, setData] = useState<PublicState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -106,17 +504,12 @@ export default function StudentPortal() {
   const [showPopupNotice, setShowPopupNotice] = useState(false);
   const [popupDismissed, setPopupDismissed] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(0);
-  const [videoEnded, setVideoEnded] = useState(false);
-  const [videoError, setVideoError] = useState(false);
-  const [videoMuted, setVideoMuted] = useState(false);
-  const popupVideoRef = useRef<HTMLVideoElement | null>(null);
-  const [videoPlaying, setVideoPlaying] = useState(false);
-  const [videoTime, setVideoTime] = useState(0);
-  const [videoDuration, setVideoDuration] = useState(0);
-  const maxWatchedTimeRef = useRef(0);
-  const watchedSecondsRef = useRef(0);
-  const lastWallTickRef = useRef(0);
+  const [completedVideoIds, setCompletedVideoIds] = useState<Record<string, boolean>>({});
   const popupInitializedRef = useRef(false);
+
+  const markVideoComplete = useCallback((id: string) => {
+    setCompletedVideoIds((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
+  }, []);
 
   const fetchState = useCallback(async (lookupId?: string) => {
     try {
@@ -133,8 +526,7 @@ export default function StudentPortal() {
         setSecondsLeft(
           pn.requireCompletion && pn.minReadSeconds > 0 ? pn.minReadSeconds : 0
         );
-        setVideoEnded(false);
-        setVideoError(false);
+        setCompletedVideoIds({});
       }
 
       if (lookupId) {
@@ -183,121 +575,6 @@ export default function StudentPortal() {
     }, 1000);
     return () => clearInterval(timer);
   }, [showPopupNotice, secondsLeft]);
-
-  const videoBlobUrl = useMemo(() => {
-    const mediaUrl = data?.settings.popupNotice?.mediaUrl || "";
-    const mediaType = data?.settings.popupNotice?.mediaType;
-    if (
-      typeof window === "undefined" ||
-      mediaType !== "video" ||
-      !mediaUrl.startsWith("data:")
-    ) {
-      return null;
-    }
-    try {
-      const [header, b64] = mediaUrl.split(",");
-      const mimeMatch = header.match(/data:([^;]+);base64/);
-      const mime = mimeMatch?.[1] || "video/mp4";
-      const binary = atob(b64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      const blob = new Blob([bytes], { type: mime });
-      return URL.createObjectURL(blob);
-    } catch {
-      return null;
-    }
-  }, [data?.settings.popupNotice?.mediaUrl, data?.settings.popupNotice?.mediaType]);
-
-  useEffect(() => {
-    return () => {
-      if (videoBlobUrl) URL.revokeObjectURL(videoBlobUrl);
-    };
-  }, [videoBlobUrl]);
-
-  useEffect(() => {
-    const pn = data?.settings.popupNotice;
-    const isMandatoryVideo = Boolean(
-      showPopupNotice &&
-        pn?.enabled &&
-        pn.requireCompletion &&
-        pn.requireVideoEnd &&
-        pn.mediaType === "video" &&
-        pn.mediaUrl &&
-        !videoError
-    );
-    if (!isMandatoryVideo) return;
-
-    if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
-      const ms = navigator.mediaSession;
-      try {
-        ms.setActionHandler("seekto", (details) => {
-          const el = popupVideoRef.current;
-          if (!el) return;
-          const target = details.seekTime ?? 0;
-          if (target <= maxWatchedTimeRef.current + 0.5) {
-            el.currentTime = Math.max(0, target);
-          } else {
-            el.currentTime = maxWatchedTimeRef.current;
-          }
-        });
-        ms.setActionHandler("seekforward", () => {
-          const el = popupVideoRef.current;
-          if (el) el.currentTime = maxWatchedTimeRef.current;
-        });
-        ms.setActionHandler("nexttrack", () => {
-          const el = popupVideoRef.current;
-          if (el) el.currentTime = maxWatchedTimeRef.current;
-        });
-      } catch {
-        // Ignore browsers that don't support specific mediaSession actions
-      }
-    }
-
-    const timer = window.setInterval(() => {
-      const el = popupVideoRef.current;
-      if (!el) return;
-      if (el.playbackRate !== 1) {
-        el.playbackRate = 1;
-      }
-
-      if (el.currentTime > maxWatchedTimeRef.current + 0.8) {
-        el.currentTime = maxWatchedTimeRef.current;
-        lastWallTickRef.current = 0;
-        return;
-      }
-
-      const now = performance.now();
-      if (!el.paused && !el.ended && !el.seeking && el.readyState >= 2) {
-        if (lastWallTickRef.current > 0) {
-          const deltaSec = Math.min(0.25, Math.max(0, (now - lastWallTickRef.current) / 1000));
-          watchedSecondsRef.current += deltaSec;
-          const allowedMax = maxWatchedTimeRef.current + deltaSec * 1.15;
-          if (el.currentTime <= allowedMax + 0.3) {
-            maxWatchedTimeRef.current = Math.max(
-              maxWatchedTimeRef.current,
-              Math.min(el.currentTime, allowedMax)
-            );
-          }
-        }
-        lastWallTickRef.current = now;
-      } else {
-        lastWallTickRef.current = 0;
-      }
-    }, 100);
-
-    return () => {
-      window.clearInterval(timer);
-      if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
-        try {
-          navigator.mediaSession.setActionHandler("seekto", null);
-          navigator.mediaSession.setActionHandler("seekforward", null);
-          navigator.mediaSession.setActionHandler("nexttrack", null);
-        } catch {}
-      }
-    };
-  }, [showPopupNotice, data?.settings.popupNotice, videoError]);
 
   useEffect(() => {
     const init = async () => {
@@ -816,13 +1093,20 @@ export default function StudentPortal() {
 
       {showPopupNotice && data.settings.popupNotice?.enabled && (() => {
         const pn = data.settings.popupNotice;
-        const needVideo =
-          pn.requireCompletion &&
-          pn.requireVideoEnd &&
-          pn.mediaType === "video" &&
-          Boolean(pn.mediaUrl);
+        const mediaList: PopupMediaItem[] =
+          pn.mediaItems && pn.mediaItems.length > 0
+            ? pn.mediaItems
+            : pn.mediaUrl && pn.mediaType !== "none"
+              ? [{ id: "m_1", type: pn.mediaType, url: pn.mediaUrl }]
+              : [];
+        const videoItems = mediaList.filter((m) => m.type === "video");
+        const needVideo = Boolean(
+          pn.requireCompletion && pn.requireVideoEnd && videoItems.length > 0
+        );
+        const allVideosDone =
+          !needVideo || videoItems.every((v) => Boolean(completedVideoIds[v.id]));
         const needTimer = pn.requireCompletion && secondsLeft > 0;
-        const canClose = !needTimer && (!needVideo || videoEnded);
+        const canClose = !needTimer && allVideosDone;
 
         return (
           <div className="modal-backdrop">
@@ -883,7 +1167,7 @@ export default function StudentPortal() {
                     whiteSpace: "pre-wrap",
                     fontSize: 15,
                     lineHeight: 1.65,
-                    marginBottom: pn.mediaUrl ? 14 : 4,
+                    marginBottom: mediaList.length > 0 ? 14 : 4,
                     color: "var(--text)",
                   }}
                 >
@@ -891,289 +1175,33 @@ export default function StudentPortal() {
                 </div>
               )}
 
-              {pn.mediaUrl && pn.mediaType === "image" && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={pn.mediaUrl}
-                  alt={pn.title || "Notice media"}
-                  style={{
-                    width: "100%",
-                    maxHeight: 360,
-                    objectFit: "contain",
-                    borderRadius: "var(--radius-md)",
-                    border: "1px solid var(--border)",
-                    background: "#00000008",
-                  }}
-                />
-              )}
-
-              {pn.mediaUrl && pn.mediaType === "video" && (
-                <div>
-                  {!videoError ? (
-                    <>
-                      <video
-                        ref={popupVideoRef}
-                        src={videoBlobUrl || pn.mediaUrl}
-                        controls={!needVideo}
-                        controlsList={needVideo ? "nodownload noplaybackrate" : undefined}
-                        disablePictureInPicture={needVideo}
-                        playsInline
-                        muted={videoMuted}
-                        preload="auto"
-                        onClick={() => {
-                          if (!needVideo || !popupVideoRef.current) return;
-                          if (popupVideoRef.current.paused) {
-                            void popupVideoRef.current.play().catch(() => {});
-                          } else {
-                            popupVideoRef.current.pause();
-                          }
-                        }}
-                        onLoadedMetadata={(e) => {
-                          setVideoDuration(e.currentTarget.duration || 0);
-                        }}
-                        onPlay={() => setVideoPlaying(true)}
-                        onPause={() => setVideoPlaying(false)}
-                        onRateChange={(e) => {
-                          if (needVideo && e.currentTarget.playbackRate !== 1) {
-                            e.currentTarget.playbackRate = 1;
-                          }
-                        }}
-                        onSeeking={(e) => {
-                          if (
-                            needVideo &&
-                            e.currentTarget.currentTime > maxWatchedTimeRef.current + 0.8
-                          ) {
-                            e.currentTarget.currentTime = maxWatchedTimeRef.current;
-                          }
-                        }}
-                        onSeeked={(e) => {
-                          if (
-                            needVideo &&
-                            e.currentTarget.currentTime > maxWatchedTimeRef.current + 0.8
-                          ) {
-                            e.currentTarget.currentTime = maxWatchedTimeRef.current;
-                          }
-                        }}
-                        onTimeUpdate={(e) => {
-                          const el = e.currentTarget;
-                          if (needVideo && el.currentTime > maxWatchedTimeRef.current + 0.8) {
-                            el.currentTime = maxWatchedTimeRef.current;
-                            return;
-                          }
-                          setVideoTime(
-                            needVideo
-                              ? Math.min(el.currentTime, maxWatchedTimeRef.current + 0.8)
-                              : el.currentTime
-                          );
-                        }}
-                        onEnded={(e) => {
-                          const el = e.currentTarget;
-                          if (
-                            needVideo &&
-                            el.duration > 0 &&
-                            (maxWatchedTimeRef.current < el.duration - 1.5 ||
-                              watchedSecondsRef.current < el.duration - 1.8)
-                          ) {
-                            el.currentTime = maxWatchedTimeRef.current;
-                            setVideoEnded(false);
-                            void el.play().catch(() => {});
-                            return;
-                          }
-                          setVideoPlaying(false);
-                          setVideoEnded(true);
-                        }}
-                        onError={() => {
-                          setVideoError(true);
-                          setVideoEnded(true);
-                          const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
-                          const isBot =
-                            (typeof navigator !== "undefined" && navigator.webdriver) ||
-                            /HeadlessChrome|bot|crawler|spider/i.test(ua);
-                          if (!isBot) {
-                            void fetch("/api/error-log", {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({
-                                source: "StudentPortal:video",
-                                message: `Video failed to play in browser (${ua})`,
-                              }),
-                            });
-                          }
-                        }}
+              {mediaList.length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  {mediaList.map((item, idx) =>
+                    item.type === "image" ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        key={item.id || idx}
+                        src={item.url}
+                        alt={pn.title || `Notice media ${idx + 1}`}
                         style={{
                           width: "100%",
                           maxHeight: 360,
+                          objectFit: "contain",
                           borderRadius: "var(--radius-md)",
-                          background: "#000",
-                          cursor: needVideo ? "pointer" : "default",
-                          display: "block",
+                          border: "1px solid var(--border)",
+                          background: "#00000008",
                         }}
                       />
-
-                      {needVideo && videoEnded && !videoPlaying && (
-                        <div
-                          style={{
-                            position: "relative",
-                            marginTop: -56,
-                            marginBottom: 16,
-                            display: "flex",
-                            justifyContent: "center",
-                            pointerEvents: "none",
-                          }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const el = popupVideoRef.current;
-                              if (!el) return;
-                              el.currentTime = 0;
-                              setVideoTime(0);
-                              void el.play().catch(() => {});
-                            }}
-                            title={lang === "en" ? "Replay" : "重新播放"}
-                            style={{
-                              pointerEvents: "auto",
-                              width: 44,
-                              height: 44,
-                              borderRadius: "50%",
-                              border: "2px solid rgba(255,255,255,0.85)",
-                              background: "rgba(0,0,0,0.68)",
-                              color: "#fff",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              cursor: "pointer",
-                              boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
-                            }}
-                          >
-                            <RotateCcw size={20} />
-                          </button>
-                        </div>
-                      )}
-
-                      {needVideo && (
-                        <div style={{ marginTop: 8 }}>
-                          <div
-                            style={{
-                              width: "100%",
-                              height: 6,
-                              background: "var(--border, #e5e7eb)",
-                              borderRadius: 999,
-                              overflow: "hidden",
-                            }}
-                          >
-                            <div
-                              style={{
-                                width:
-                                  videoDuration > 0
-                                    ? `${Math.min(100, (videoTime / videoDuration) * 100)}%`
-                                    : "0%",
-                                height: "100%",
-                                background: "var(--primary)",
-                                transition: "width 0.2s linear",
-                              }}
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          flexWrap: "wrap",
-                          gap: 8,
-                          marginTop: 8,
-                          padding: "8px 12px",
-                          background: "var(--bg-muted, #f3f4f6)",
-                          borderRadius: "var(--radius-sm)",
-                        }}
-                      >
-                        {needVideo ? (
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const el = popupVideoRef.current;
-                                if (!el) return;
-                                if (el.paused) {
-                                  void el.play().catch(() => {});
-                                } else {
-                                  el.pause();
-                                }
-                              }}
-                              className="btn btn-primary btn-sm"
-                              style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
-                            >
-                              {videoPlaying ? <Pause size={15} /> : <Play size={15} />}
-                              {videoPlaying
-                                ? lang === "en"
-                                  ? "Pause"
-                                  : "暫停"
-                                : lang === "en"
-                                  ? "Play"
-                                  : "播放"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const el = popupVideoRef.current;
-                                if (!el) return;
-                                el.currentTime = 0;
-                                setVideoTime(0);
-                                void el.play().catch(() => {});
-                              }}
-                              className="btn btn-secondary btn-sm"
-                              style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
-                              title={lang === "en" ? "Replay from start" : "從頭重新播放"}
-                            >
-                              <RotateCcw size={14} />
-                              {lang === "en" ? "Replay" : "重播"}
-                            </button>
-                            <span style={{ fontSize: "0.82rem", color: "var(--text-muted, #6b7280)", fontVariantNumeric: "tabular-nums" }}>
-                              {Math.floor(videoTime / 60)}:{String(Math.floor(videoTime % 60)).padStart(2, "0")}
-                              {" / "}
-                              {Math.floor(videoDuration / 60)}:{String(Math.floor(videoDuration % 60)).padStart(2, "0")}
-                            </span>
-                          </div>
-                        ) : (
-                          <span style={{ fontSize: "0.85rem", fontWeight: 600 }}>
-                            {lang === "en" ? "Video Sound" : "影片聲音"}
-                          </span>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = !videoMuted;
-                            setVideoMuted(next);
-                            if (popupVideoRef.current) {
-                              popupVideoRef.current.muted = next;
-                            }
-                          }}
-                          className={`btn btn-sm ${videoMuted ? "btn-secondary" : "btn-primary"}`}
-                          style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-                        >
-                          {videoMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-                          {videoMuted
-                            ? lang === "en"
-                              ? "Muted"
-                              : "靜音中"
-                            : lang === "en"
-                              ? "Sound On"
-                              : "聲音已開啟"}
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="banner info" style={{ marginBottom: 0 }}>
-                      <span>
-                        {lang === "en"
-                          ? "⚠️ Video unavailable in this browser. Please finish reading the notice above to close."
-                          : "⚠️ 影片無法在此瀏覽器播放，請閱讀上方文字後即可關閉。"}
-                      </span>
-                    </div>
+                    ) : (
+                      <PopupVideoPlayer
+                        key={item.id || idx}
+                        item={item}
+                        lang={lang}
+                        needVideo={needVideo}
+                        onComplete={markVideoComplete}
+                      />
+                    )
                   )}
                 </div>
               )}
